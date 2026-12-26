@@ -74,4 +74,6 @@ removed part by its own pointer only. The corpus lines whose answer or text this
 | A denied field inside a part that is added, removed or replaced | not found | deny R020 |
 | A policy bundle's document without `before` | read as a new file | a finding for the whole file |
 | A policy bundle's document where a map or list takes the place of another kind of value, or the reverse | one change, at the pointer itself | that change, and one for each field that came or went |
+| `op: merge-patch` on the file of a policy bundle's document | the patch was applied to `before` | a finding for the whole file, for any `op` |
+| `1` against `true`, `0` against `false`, for an agent with a field list | equal | two values |
 | R020's message and hint | the change touches a field | also says that a file needs `before` |

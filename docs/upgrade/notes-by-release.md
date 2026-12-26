@@ -537,7 +537,8 @@ policy bundle with `documents` (last point).
   them. A person makes such a change.
 - **Files with another name** are checked against the denied fields when their content reads as YAML. For everything else use
   `repos.denyPaths`.
-- **A policy bundle with `documents`** also refuses its file when `before` is missing, for every agent that its rules cover.
+- **A policy bundle with `documents`** also refuses its file when `before` is missing or an `op` is sent, for every agent that its rules cover. Send the
+  file's whole new content.
 - **Rollback** is open. An older core decides by its own rules.
 
 ## Older releases

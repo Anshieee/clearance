@@ -201,3 +201,16 @@ func TestAChangeOfTypeIsComparedFieldByField(t *testing.T) {
 		}
 	}
 }
+
+// The program that opens the pull request writes content as the whole file, so an operation on the old content is refused.
+func TestAFileWithAnOperationIsRefusedWhole(t *testing.T) {
+	c := config(t, rules, proposeFinding)
+	for _, op := range []any{"merge-patch", "create", nil} {
+		files := file("build: {a: 1}\n", "build: {a: 2}\n")
+		files[0].(*pycompat.Map).Set("op", op)
+		ps, err := c.Problems(files)
+		if err != nil || len(ps) != 1 || ps[0].Rule != "GP-SCOPE-001" || ps[0].Message != "cicd.yaml: `op` is not supported: send the file's whole new content" {
+			t.Errorf("op %v: %+v %v", op, ps, err)
+		}
+	}
+}

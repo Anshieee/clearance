@@ -173,7 +173,7 @@ func ptrEscape(k any) string {
 	return strings.ReplaceAll(strings.ReplaceAll(pycompat.Str(k), "~", "~0"), "/", "~1")
 }
 
-// DiffPointers is scope.diff_pointers.
+// DiffPointers is scope.diff_pointers, except that `1` and `true` differ (pycompat.Same).
 func DiffPointers(before, after any) map[string]struct{} {
 	out := map[string]struct{}{}
 	diffPointers(before, after, "", out)
@@ -181,7 +181,7 @@ func DiffPointers(before, after any) map[string]struct{} {
 }
 
 func diffPointers(before, after any, prefix string, out map[string]struct{}) {
-	if pycompat.Equal(before, after) {
+	if pycompat.Same(before, after) {
 		return
 	}
 	bm, bIsMap := before.(*pycompat.Map)
@@ -202,7 +202,7 @@ func diffPointers(before, after any, prefix string, out map[string]struct{}) {
 			av, inA := am.Get(k)
 			if !inB || !inA {
 				out[ptr] = struct{}{}
-			} else if !pycompat.Equal(bv, av) {
+			} else if !pycompat.Same(bv, av) {
 				diffPointers(bv, av, ptr, out)
 			}
 		}
@@ -212,7 +212,7 @@ func diffPointers(before, after any, prefix string, out map[string]struct{}) {
 	al, aIsList := after.([]any)
 	if bIsList && aIsList && len(bl) == len(al) {
 		for i := range bl {
-			if !pycompat.Equal(bl[i], al[i]) {
+			if !pycompat.Same(bl[i], al[i]) {
 				diffPointers(bl[i], al[i], prefix+"/"+strconv.Itoa(i), out)
 			}
 		}
@@ -235,7 +235,7 @@ func (c *Globs) DeniedChanges(before, after any, deny []string) int {
 }
 
 func (c *Globs) deniedChanges(before, after any, ptr string, deny []string) int {
-	if pycompat.Equal(before, after) {
+	if pycompat.Same(before, after) {
 		return 0
 	}
 	n := 0

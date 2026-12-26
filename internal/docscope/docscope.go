@@ -259,29 +259,6 @@ var (
 	errOverflow = &pyErr{"OverflowError"}
 )
 
-func mergePatch(target, patch any) any {
-	pm, ok := patch.(*pycompat.Map)
-	if !ok {
-		return patch // values are never mutated, so sharing is a deep copy's equal
-	}
-	var out *pycompat.Map
-	if tm, ok := target.(*pycompat.Map); ok {
-		out = tm.Copy()
-	} else {
-		out = pycompat.NewMap(pm.Len())
-	}
-	for i := range pm.Len() {
-		k, v := pm.At(i)
-		if v == nil {
-			out.Delete(k)
-			continue
-		}
-		cur, _ := out.Get(k)
-		out.Set(k, mergePatch(cur, v))
-	}
-	return out
-}
-
 // Applies says whether a file path is this check's file.
 func (c *Config) Applies(p any) bool {
 	n, err := scope.NormalizeAny(p)
@@ -300,7 +277,7 @@ func loadIfStr(v any) (any, error) {
 	return v, nil
 }
 
-// Problems checks every file of a call ({path, content, before?, op?}) that is this check's file. A non-YAML error
+// Problems checks every file of a call ({path, before, content}) that is this check's file. A non-YAML error
 // from the loader (a PyYAML ValueError) is returned: the caller fails closed.
 func (c *Config) Problems(files []any) ([]Problem, error) {
 	var problems []Problem
@@ -316,6 +293,10 @@ func (c *Config) Problems(files []any) ([]Problem, error) {
 		fp := pv.(string)
 		before, _ := fm.GetStr("before")
 		content, _ := fm.GetStr("content")
+		if _, sent := fm.GetStr("op"); sent {
+			problems = append(problems, c.wholeFile(fp, "`op` is not supported: send the file's whole new content"))
+			continue
+		}
 		if before == nil {
 			problems = append(problems, c.wholeFile(fp, "no `before` was sent: its current content, or an empty text for a new file"))
 			continue
@@ -336,17 +317,6 @@ func (c *Config) Problems(files []any) ([]Problem, error) {
 		if _, isMap := base.(*pycompat.Map); base != nil && !isMap {
 			problems = append(problems, c.wholeFile(fp, "the current content (`before`) is not a YAML mapping"))
 			continue
-		}
-		if op, _ := fm.GetStr("op"); op == "merge-patch" {
-			if _, isMap := head.(*pycompat.Map); !isMap {
-				problems = append(problems, c.wholeFile(fp, "a merge-patch must be a mapping"))
-				continue
-			}
-			b := base
-			if !pycompat.Truthy(b) {
-				b = pycompat.NewMap(0)
-			}
-			head = mergePatch(b, head)
 		}
 		hm, isMap := head.(*pycompat.Map)
 		if !isMap {
