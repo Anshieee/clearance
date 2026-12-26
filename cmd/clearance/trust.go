@@ -21,6 +21,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -173,7 +174,8 @@ func (tt *tokenTrust) check(ctx context.Context, name, base, id string, ans map[
 	}
 	tok, _ := ans["token"].(map[string]any)
 	if tok == nil {
-		fmt.Fprintf(stderr, "clearance %s: %s has no clearance token (does the core have a signing key?) and a verified token is required: do not apply\n", name, id)
+		fmt.Fprintf(stderr, "clearance %s: %s has no clearance token and a verified token is required: do not apply: %s\n", name, id,
+			noTokenCause(ctx, base, want.kind))
 		return exitDenied
 	}
 	if _, err := tt.verify(ctx, base, id, tok, want); err != nil {
@@ -181,6 +183,55 @@ func (tt *tokenTrust) check(ctx context.Context, name, base, id string, ans map[
 		return exitDenied
 	}
 	return exitCleared
+}
+
+// readyTimeout bounds noTokenCause's request: a core that does not answer delays a refusal by this much at most.
+var readyTimeout = 5 * time.Second
+
+// noTokenCause says why the core sent no token for a cleared change, and what to do. The answer about the change does not
+// tell the causes apart, but GET /readyz says whether the core signs tokens at all. It is asked once, without the
+// caller's token, and only after the refusal is certain: what it says chooses the words and nothing else. A core that is
+// not ready (503) does not say it, and then both causes are named.
+func noTokenCause(ctx context.Context, base, kind string) string {
+	const noKey = "the core signs no clearance tokens now (no signing key in use)"
+	ended := "the clearance has ended, or is from before the core had a signing key; "
+	if kind == gateKindTerraformPlan {
+		ended += "make a new plan and register it" // the same plan under a new commit is the same change
+	} else {
+		ended += "push a new commit and have it cleared"
+	}
+	switch signs := signsTokens(ctx, base); {
+	case signs == nil:
+		return "either " + noKey + ", or " + ended
+	case *signs:
+		return ended
+	}
+	return noKey
+}
+
+// signsTokens is /readyz's tokenSigning.enabled; nil when the core does not say it or cannot be asked.
+func signsTokens(ctx context.Context, base string) *bool {
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/readyz", nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("User-Agent", userAgent())
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	var ready struct {
+		TokenSigning struct {
+			Enabled *bool `json:"enabled"`
+		} `json:"tokenSigning"`
+	}
+	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&ready) != nil {
+		return nil
+	}
+	return ready.TokenSigning.Enabled
 }
 
 // verify checks the token (the answer's token object) against the trusted keys and want.

@@ -97,7 +97,11 @@ with the SDK against the description (kind, root, commit, target, repository, no
 - **Required** (`--require-token` alone): a change without a token is refused (exit 1). A token is checked against the
   core's own keys.
 
-A core with no signing key issues no token, and a change has no live one 7 days (the default) after it was cleared.
+A core with no signing key issues no token, and a clearance ends: a change has no live token 7 days (the default) after it
+was cleared, a Terraform plan 24 hours after. Holding the same commit again still answers `cleared` and brings no token back.
+Push a new commit and have it cleared. For a Terraform plan make a new plan and register it: the same plan file under a new
+commit is the same change. The new plan is judged afresh, so people who cleared the old one clear it again. When a token is
+required and there is none, the refusal says which of the two it is, if the core's `/readyz` tells.
 With neither option the gate then holds to the change's state and root (and, on `release`, its target) as the core
 answered them, and says so on stderr. Use a pin. With either option, `hold --no-wait` checks a cleared change's token
 too, and `run` never starts the apply when the check refuses. These commands land nothing without the core's answer,
