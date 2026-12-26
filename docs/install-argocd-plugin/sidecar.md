@@ -139,7 +139,7 @@ plugin runs is fenced in:
 
 | You need | Detail |
 |---|---|
-| **Argo CD 3.4 to 3.6** | Tested on every change under **Argo CD v3.4.6, v3.5.0, v3.5.7 and v3.6.2**: CI installs the image with the official `argo-cd` chart (10.2.2, 10.3.2, 10.11.7 and 10.18.2) and [the example values](../examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](../gate/plugin.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.2.1 and kustomize v5.8.1, the versions Argo CD v3.5.0 runs, and the parity suite ([gate.md](../gate/render-any-source.md#the-parity-suite)) compared its render with the repo-server's own of every Application on 3.5.0 clusters; the conformance job checks that the plugin works under each version, not that its render matches that version's own Helm. A render differs between Helm majors (a `null` in a values file, for one), so on any minor other than 3.5 run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
+| **Argo CD 3.4 to 3.6** | Use Argo CD 3.4.19, 3.5.13, 3.6.7 or newer: they fix two critical faults of Argo CD ([GHSA-43vj-mr2c-f2gw](https://github.com/argoproj/argo-cd/security/advisories/GHSA-43vj-mr2c-f2gw), [GHSA-32j2-vqvw-hj3m](https://github.com/argoproj/argo-cd/security/advisories/GHSA-32j2-vqvw-hj3m)). Tested on every change under **Argo CD v3.4.19, v3.5.13 and v3.6.7**: CI installs the image with the official `argo-cd` chart (10.2.2 and 10.11.7 with `global.image.tag` set to the patch, and 10.20.14) and [the example values](../examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](../gate/plugin.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.2.1 and kustomize v5.8.1, the versions Argo CD v3.5.0 runs, and the parity suite ([gate.md](../gate/render-any-source.md#the-parity-suite)) compared its render with the repo-server's own of every Application on 3.5.0 clusters; the conformance job checks that the plugin works under each version, not that its render matches that version's own Helm. A render differs between Helm majors (a `null` in a values file, for one), so on any minor other than 3.5 run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
 | **A reachable Clearance core** | `CLEARANCE_URL`, an http(s) URL the repo-server pod can reach, ideally https terminated at a route. The core must run a release that has the deployment gate ([install.md](../install.md)). The core's `NetworkPolicy` (`networkPolicy.core.from`) must allow the repo-server's namespace, and your own egress rules must let the repo-server pod reach the core and the chart repositories. |
 | **A verifier token** | The plugin registers changes, which only a **verifier** may do ([core.md](../core/configuration.md#configuration), `CLEARANCE_VERIFIERS`). There is no secret to create: the plugin's identity is the **repo-server's service account**, and its credential is a *projected service-account token* with the audience `clearance` (the core's `CLEARANCE_AUDIENCE`), which the kubelet mints and rotates. The core authenticates it by TokenReview as `<namespace>/<serviceaccount>` ([install.md](../install/chart.md#install), "A caller's pod mounts its token"). So the one thing to do on the core is to list that principal as a verifier, for example `argocd/argocd-repo-server` (the chart names the account `<release>-repo-server`; the plain manifests `argocd-repo-server`). A repo-server on another cluster is a "foreign" caller: set `CLEARANCE_FOREIGN_ISSUER`, `_CLUSTER`, `_SERVICE_ACCOUNTS` and `_JWKS_URL` for one such cluster, or `CLEARANCE_FOREIGN_CLUSTERS` (chart `foreignClusters`) for several: the core trusts each cluster's issuer for only the service accounts that entry lists, and names the caller `<cluster>/<namespace>/<serviceaccount>`, for example `eks-prod/argocd-apps/argocd-apps-repo-server` ([core.md](../core/configuration.md#configuration)). |
 | **The gitops repository** | Argo CD fetches it as the plugin's source, with its own credentials. The sidecar mounts **no** repository credential. The AppProject's `sourceRepos` must list it as for any Application. |
@@ -319,13 +319,13 @@ For an Argo CD installed and managed by the community [Argo CD Operator](https:/
 ### With plain manifests or kustomize
 
 For the upstream `install.yaml` (the Deployment `argocd-repo-server` already has the `var-files` and `plugins` emptyDir
-volumes; checked against the v3.5.0 `manifests/install.yaml`, whose service account is `argocd-repo-server`), a strategic-merge patch adds the container and its two volumes. As a kustomize patch in the overlay that
+volumes; checked against the v3.6.7 `manifests/install.yaml`, whose service account is `argocd-repo-server`), a strategic-merge patch adds the container and its two volumes. As a kustomize patch in the overlay that
 includes the Argo CD manifests:
 
 ```yaml
 # kustomization.yaml
 resources:
-  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.5.0/manifests/install.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml
 patches:
   - path: repo-server-clearance-cmp.yaml
     target: {kind: Deployment, name: argocd-repo-server}
@@ -394,7 +394,7 @@ once. `doctor` reports which you have.
 
 The plugin runs in every repo-server pod, so running the repo-server with more than one replica needs nothing from
 Clearance: each replica's sidecar renders on its own. A working example for the `argo-cd` chart (checked against chart
-10.3.2, Argo CD v3.5.0) is [`docs/examples/argo-cd-repo-server-ha-values.yaml`](../examples/argo-cd-repo-server-ha-values.yaml):
+10.20.14, Argo CD v3.6.7) is [`docs/examples/argo-cd-repo-server-ha-values.yaml`](../examples/argo-cd-repo-server-ha-values.yaml):
 `repoServer.replicas: 2`, `repoServer.pdb` with `minAvailable: 1`, a preferred topology spread over nodes (a
 preference: see the file for requiring one replica per node),
 `terminationGracePeriodSeconds: 90`, and the sidecar exactly as above. It is opt in: add it to your own `argo-cd`
