@@ -53,6 +53,7 @@ MOVED = {
     "core/binary-api": ("9b699e4e", ["core/foreign-profile"]),
     "gate/argo-agent": ("9b699e4e", ["gate/grant-expiry-webhook"]),
     "install-openshift": ("9b699e4e", ["install-openshift/operating"]),
+    "install-argocd-plugin/sidecar": ("701c0d89", ["install-argocd-plugin/doctor"]),
 }
 # Pages whose split has merged and whose new pages have been edited since: splitting them again would undo the edits.
 FROZEN = ("gate", "core")
@@ -118,8 +119,9 @@ CORE = [
     ("store", "The Go core: the store, building and testing", [(1528, "## The store"), (1718, "## Building and testing")]),
 ]
 ARGOCD_PLUGIN = [
-    ("sidecar", "Installing the Argo CD plugin: prerequisites, the sidecar and doctor", [
+    ("sidecar", "Installing the Argo CD plugin: prerequisites and the sidecar", [
         "# Installing the Argo CD plugin (`clearance-cmp`)"]),
+    ("doctor", "The Argo CD plugin: checking it with doctor", ["## Run `doctor` first"]),
     ("settings", "The Argo CD plugin: settings, last-known-good and render limits", ["## Every setting"]),
     ("operating", "The Argo CD plugin: metrics, gating, turning off and upgrades", [
         "## Metrics and alerts (optional, off by default)", "## Upgrade and rollback"]),
@@ -448,7 +450,9 @@ def moved_anchor_table(name):
         for _, _, text, slug in anchors_of(front_matter_split((DOCS / (new + ".md")).read_text())[1]):
             there.setdefault(text, "%s/#%s" % (new, slug))
     table = {}
-    for _, _, text, slug in anchors_of(front_matter_split("\n".join(old_lines_of(name)))[1]):
+    for n, (_, _, text, slug) in enumerate(anchors_of(front_matter_split("\n".join(old_lines_of(name)))[1])):
+        if n == 0:
+            continue  # the page's own title: when it changes, an old link to it still opens the top of the page
         if here.get(slug) != text:
             if text not in there:
                 sys.exit("%s.md: the heading %r is on neither the page nor its new pages" % (name, text))

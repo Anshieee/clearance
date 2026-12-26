@@ -288,7 +288,7 @@
   "every-setting": "install-argocd-plugin/settings/#every-setting",
   "from-an-applicationset": "install-argocd-plugin/operating/#from-an-applicationset",
   "gating-one-application": "install-argocd-plugin/operating/#gating-one-application",
-  "installing-the-argo-cd-plugin-clearance-cmp": "install-argocd-plugin/sidecar/#installing-the-argo-cd-plugin-prerequisites-the-sidecar-and-doctor",
+  "installing-the-argo-cd-plugin-clearance-cmp": "install-argocd-plugin/sidecar/#installing-the-argo-cd-plugin-prerequisites-and-the-sidecar",
   "last-known-good-optional-off-by-default": "install-argocd-plugin/settings/#last-known-good-optional-off-by-default",
   "metrics-and-alerts-optional-off-by-default": "install-argocd-plugin/operating/#metrics-and-alerts-optional-off-by-default",
   "more-than-one-repo-server-ha-optional": "install-argocd-plugin/sidecar/#more-than-one-repo-server-ha-optional",
@@ -297,7 +297,7 @@
   "outline": "install-argocd-plugin/sidecar/#outline",
   "prerequisites": "install-argocd-plugin/sidecar/#prerequisites",
   "render-limits-and-the-filesystem-sandbox": "install-argocd-plugin/settings/#render-limits-and-the-filesystem-sandbox",
-  "run-doctor-first": "install-argocd-plugin/sidecar/#run-doctor-first",
+  "run-doctor-first": "install-argocd-plugin/doctor/#run-doctor-first",
   "the-sidecar": "install-argocd-plugin/sidecar/#the-sidecar",
   "troubleshooting": "install-argocd-plugin/troubleshooting/#troubleshooting",
   "turning-it-off-again": "install-argocd-plugin/operating/#turning-it-off-again",
@@ -307,6 +307,9 @@
   "with-plain-manifests-or-kustomize": "install-argocd-plugin/sidecar/#with-plain-manifests-or-kustomize",
   "with-the-argo-cd-operator": "install-argocd-plugin/sidecar/#with-the-argo-cd-operator",
   "with-the-official-argo-cd-helm-chart": "install-argocd-plugin/sidecar/#with-the-official-argo-cd-helm-chart"
+ },
+ "install-argocd-plugin/sidecar": {
+  "run-doctor-first": "install-argocd-plugin/doctor/#run-doctor-first"
  },
  "install-openshift": {
   "break-glass": "install-openshift/operating/#break-glass",
@@ -422,7 +425,7 @@
   "upgrading-rolling-back-and-version-skew": "upgrade/how-upgrades-work/#upgrading-clearance-how-upgrades-work"
  }
 };
-  var m = /\/(gate|core|install-argocd-plugin|install|upgrade|observe-k8s|cli|clearance-api|evidence|provider-protocol|sync|core\/binary-api|gate\/argo-agent|install-openshift)(\/(index\.html)?)?$/.exec(location.pathname);
+  var m = /\/(gate|core|install-argocd-plugin|install|upgrade|observe-k8s|cli|clearance-api|evidence|provider-protocol|sync|core\/binary-api|gate\/argo-agent|install-openshift|install-argocd-plugin\/sidecar)(\/(index\.html)?)?$/.exec(location.pathname);
   if (!m || !location.hash) return;
   var dest = (MAP[m[1]] || {})[decodeURIComponent(location.hash.slice(1))];
   if (!dest) return;

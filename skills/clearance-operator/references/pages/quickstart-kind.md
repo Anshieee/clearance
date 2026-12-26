@@ -67,7 +67,7 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    placeholders filled in. It names the same domain for the sidecar (`CLEARANCE_PRODUCT_DOMAIN: clearancehq.dev`,
    `CLEARANCE_DOMAIN_STEP: "3"`, a new install's step). The script then runs `clearance-cmp doctor` in the sidecar; it ends `0 fail`, and warns
    about the two things a laptop does not have: `https` to the core and a private network namespace for render steps
-   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first)).
+   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin/doctor.md#run-doctor-first)).
 5. **One protected Application.** `guestbook`, from Argo CD's public example repository, opts in with
    `spec.source.plugin.name: clearance` and says it is the `prod` environment. Nothing else about it changes.
 6. **Held.** The plugin renders the Application, hashes the tree and registers it with the core. A tree nobody has
