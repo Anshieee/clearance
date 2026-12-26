@@ -51,6 +51,10 @@ The tier says how much attention a change needs. It is computed from the rendere
 writes. Tier 1 means **400 changed lines or fewer**; a bigger image bump is tier 2 (`lines>400`). The tier 2 and 3 holds
 last 7 days by default.
 
+A registration lists at most 400 changed fields for each object and 4,000 changed files. A full list counts as not complete, so
+an object with 400 or more changed fields, or a change with 4,000 or more changed files (agent definitions excepted), is tier 3
+(`fields>=400`, `paths>=4000`). Look at the Git diff before you clear it.
+
 | Tier | Covers | Cleared by |
 |---|---|---|
 | 0 | docs, tests, labels | policy, when the render is ok |
@@ -65,7 +69,7 @@ add paths and kinds to higher tiers, raise the people required, or shorten the T
 Clearing a tier 3 change takes two people, and the command line tool then asks each of them to confirm on a terminal.
 
 **Who is "outside".** The second person of a tier 3 change must be in one of the outside groups. Whoever installs Clearance
-names those groups for the whole install, in `vocabulary.gateOutsideGroups`
+names those groups for the whole install, in `gate.outsideGroups`
 ([the setting](../install/settings/gate.md)). A repository's `clearance.yaml` cannot name them; it can only ask for
 more people. The list is empty by default, and then nobody can clear a tier 3 change.
 [How the gate decides who clears](../gate/design.md#who-clears-and-how) has the rest.

@@ -67,7 +67,7 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    placeholders filled in. It names the same domain for the sidecar (`CLEARANCE_PRODUCT_DOMAIN: clearancehq.dev`,
    `CLEARANCE_DOMAIN_STEP: "3"`, a new install's step). The script then runs `clearance-cmp doctor` in the sidecar; it ends `0 fail`, and warns
    about the two things a laptop does not have: `https` to the core and a private network namespace for render steps
-   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first)).
+   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin/doctor.md#run-doctor-first)).
 5. **One protected Application.** `guestbook`, from Argo CD's public example repository, opts in with
    `spec.source.plugin.name: clearance` and says it is the `prod` environment. Nothing else about it changes.
 6. **Held.** The plugin renders the Application, hashes the tree and registers it with the core. A tree nobody has
@@ -793,6 +793,10 @@ The tier says how much attention a change needs. It is computed from the rendere
 writes. Tier 1 means **400 changed lines or fewer**; a bigger image bump is tier 2 (`lines>400`). The tier 2 and 3 holds
 last 7 days by default.
 
+A registration lists at most 400 changed fields for each object and 4,000 changed files. A full list counts as not complete, so
+an object with 400 or more changed fields, or a change with 4,000 or more changed files (agent definitions excepted), is tier 3
+(`fields>=400`, `paths>=4000`). Look at the Git diff before you clear it.
+
 | Tier | Covers | Cleared by |
 |---|---|---|
 | 0 | docs, tests, labels | policy, when the render is ok |
@@ -807,7 +811,7 @@ add paths and kinds to higher tiers, raise the people required, or shorten the T
 Clearing a tier 3 change takes two people, and the command line tool then asks each of them to confirm on a terminal.
 
 **Who is "outside".** The second person of a tier 3 change must be in one of the outside groups. Whoever installs Clearance
-names those groups for the whole install, in `vocabulary.gateOutsideGroups`
+names those groups for the whole install, in `gate.outsideGroups`
 ([the setting](https://docs.clearancehq.dev/install/settings/gate.md)). A repository's `clearance.yaml` cannot name them; it can only ask for
 more people. The list is empty by default, and then nobody can clear a tier 3 change.
 [How the gate decides who clears](https://docs.clearancehq.dev/gate/design.md#who-clears-and-how) has the rest.
@@ -1249,7 +1253,8 @@ STEPS
    https://docs.clearancehq.dev/install/chart.md, https://docs.clearancehq.dev/install/values.md,
    https://docs.clearancehq.dev/install/values-workloads.md, https://docs.clearancehq.dev/verify-images.md,
    https://docs.clearancehq.dev/quickstart-kind.md, https://docs.clearancehq.dev/product-domain.md and,
-   for shape A, https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md and
+   for shape A, https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md,
+   https://docs.clearancehq.dev/install-argocd-plugin/doctor.md and
    https://docs.clearancehq.dev/install-argocd-plugin/settings.md. For shape A also read, at the release
    tag, https://raw.githubusercontent.com/jfillman/clearance/{{ clearance_tag }}/hack/quickstart-kind.sh and
    https://raw.githubusercontent.com/jfillman/clearance/{{ clearance_tag }}/docs/examples/argo-cd-repo-server-values.yaml.
@@ -1312,7 +1317,7 @@ STEPS
        https://argoproj.github.io/argo-helm --version <the script's ARGOCD_CHART default> with the script's
        --set flags) and show the cluster-scoped objects (R2) and images (R7); then install with
        --create-namespace --wait --timeout 8m.
-       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin/sidecar.md shows): it must end "0 fail".
+       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin/doctor.md shows): it must end "0 fail".
        Warnings about https to the core and the network-namespace sandbox are expected on a laptop.
    4.4 One protected Application: the script's guestbook Application (plugin clearance, env prod) exactly.
    4.5 Check that it is held, as the script does: the Application's operation message is "waiting for
@@ -1371,7 +1376,7 @@ Each step follows a page of these docs or the quickstart script at the release t
 | Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](https://docs.clearancehq.dev/install/chart.md#install) |
 | The `cosign verify` identity and issuer | [Verifying images](https://docs.clearancehq.dev/verify-images.md#online); every image and chart of a release is signed with it |
 | The stand-in issuer, the core's values, Argo CD and its chart version, the guestbook Application, held, cleared, synced | [The quickstart](https://docs.clearancehq.dev/quickstart-kind.md) and `hack/quickstart-kind.sh` |
-| The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
+| The plugin sidecar values and `doctor` | [The sidecar](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#the-sidecar), [`doctor`](https://docs.clearancehq.dev/install-argocd-plugin/doctor.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
 | `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](https://docs.clearancehq.dev/install/chart.md#install)) |
 
 Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against
@@ -1498,42 +1503,42 @@ Every item has an id of the form `D-<short-name>`. A test holds this table and t
 | `D-backstage-values` | The clearance chart values `backstage.url`, `backstage.tokenAudience` and `backstage.tokenExpirationSeconds` | `directory.backstage.url`, `directory.backstage.tokenAudience` and `directory.backstage.tokenExpirationSeconds` ([directory.md](https://docs.clearancehq.dev/directory.md)); the new value wins when both are set | v0.72.0 | v0.74.0, and not before 2027-03-16 |
 | `D-wait-job-fixed-name` | The wait Job's single fixed name `clearance-awaiting-approval`, still accepted by the `job-controller-wait-job` rule of the `clearance-observe-k8s` chart (`files/observe-rules.yaml`) | The per-Application name `clearance-awaiting-approval-<suffix>`, which the wait Job has had since v0.71.0; the rule already accepts it | v0.74.0 | v0.76.0, and not before 2027-03-16 |
 | `D-legacy-gate-keys` | The gate's labels and annotations under the legacy product domain's prefix, read at `domainMigration.step: 3`: the namespace labels `/protected`, `/environment` and `/protected-by`, the Application annotations `/protect` and `/switched`, the wait Job's `/injected` label, and observe-k8s's own annotations (`observe-k8s.<legacy domain>/...`). Every reader still accepts them; the agent and the grant-expiry webhook log the first such read and count each one, and the admission policies keep a namespace labelled only under the legacy prefix protected ([product-domain.md](https://docs.clearancehq.dev/product-domain.md#the-migration-of-a-running-install)) | The same keys under the product domain: `<domain>/protected`, `<domain>/protect`, ... (writers use them alone from step 3) | v0.76.0 | v1.1.0 (the first minor release after v1.0.0, so every 1.0.x release reads them), and not before 2027-03-22 |
-| `D-values-audience` | The `clearance` chart value `audience` | `auth.workload.audience` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-signing` | The `clearance` chart value `signing` | `token.signingKey`; a mix that gives another Secret or key stops the render | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-agents` | The `clearance` chart value `agents` | `agentDefinitions` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-foreign-cluster` | The `clearance` chart value `foreignCluster` | An entry of `foreignClusters`; needs https addresses and restarts the core; while the old block is set it works as before, beside the list | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-authzen` | The `clearance` chart value `authzen` | `core.authzen` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-rbac` | The `clearance` chart value `rbac` | `auth.workload.authDelegator` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-route` | The `clearance` chart value `route` | `openshiftRoutes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-vocabulary-gate-outside-groups` | The `clearance` chart value `vocabulary.gateOutsideGroups` | `gate.outsideGroups` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-vocabulary-gate-owner-fallback` | The `clearance` chart value `vocabulary.gateOwnerFallback` | `gate.ownerFallback` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-vocabulary-gate-release-stamps` | The `clearance` chart value `vocabulary.gateReleaseStamps` | `gate.releaseStamps` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-vocabulary-approver-aliases` | The `clearance` chart value `vocabulary.approverAliases` | `gate.approverAliases` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-vocabulary-automation-subjects` | The `clearance` chart value `vocabulary.automationSubjects` | `gate.automationSubjects` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-vocabulary-automation-issuers` | The `clearance` chart value `vocabulary.automationIssuers` | `gate.automationIssuers` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-slack-public-url` | The `clearance` chart value `slack.publicUrl` | `slack.publicURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-slack-web-url` | The `clearance` chart value `slack.webUrl` | `slack.webURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-attestation-rekor-url` | The `clearance` chart value `attestation.rekorUrl` | `attestation.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-api-attest-rekor-url` | The `clearance` chart value `api.attest.rekorUrl` | `api.attest.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-attestation-keyless-fulcio-url` | The `clearance` chart value `attestation.keyless.fulcioUrl` | `attestation.keyless.fulcioURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-grc-vanta-base-url` | The `clearance` chart value `grc.vanta.baseUrl` | `grc.vanta.baseURL` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-web-client-id` | The `clearance` chart value `web.clientID` | `web.clientId` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-api-definitions-interval` | The `clearance` chart value `api.definitionsInterval` | `api.definitionsSeconds` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-verify-page-network-policy-from` | The `clearance` chart value `verifyPage.networkPolicy.from` | `networkPolicy.verifyPage.from` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-verify-page-route` | The `clearance` chart value `verifyPage.route` | `verifyPage.openshiftRoute` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-sync-send-max-body` | The `clearance` chart value `sync.send.maxBody` | `sync.send.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-sync-receive-limits-max-body` | The `clearance` chart value `sync.receive.limits.maxBody` | `sync.receive.limits.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-sync-receive-limits-max-stream-body` | The `clearance` chart value `sync.receive.limits.maxStreamBody` | `sync.receive.limits.maxStreamBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-extauthz-tls-secret-name` | The `clearance` chart value `extauthz.tls.secretName` | `extauthz.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-agent-labels` | The `clearance-argocd-agent` chart value `labels` | `applicationLabels` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-agent-annotations` | The `clearance-argocd-agent` chart value `annotations` | `applicationAnnotations` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-agent-issuer` | The `clearance-argocd-agent` chart value `issuer` | `tokenIssuer` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-agent-cmp-image` | The `clearance-argocd-agent` chart value `cmpImage` | `notes.cmpImage` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-agent-wait-image` | The `clearance-argocd-agent` chart value `waitImage` | `notes.waitImage` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-observe-k8s-webhook-tls-secret` | The `clearance-observe-k8s` chart value `webhook.tlsSecret` | `webhook.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-observe-aws-rules` | The `clearance-observe-aws` chart value `rules` | `eventRules` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-observe-aws-rule-regions` | The `clearance-observe-aws` chart value `ruleRegions` | `eventRuleRegions` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
-| `D-values-observe-aws-rules-bundle` | The `clearance-observe-aws` chart value `rules_bundle` | `ruleset.override` | v0.79.0 | The next major version of the chart, and not before 2027-03-26 |
+| `D-values-audience` | The `clearance` chart value `audience` | `auth.workload.audience` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-signing` | The `clearance` chart value `signing` | `token.signingKey`; a mix that gives another Secret or key stops the render | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-agents` | The `clearance` chart value `agents` | `agentDefinitions` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-foreign-cluster` | The `clearance` chart value `foreignCluster` | An entry of `foreignClusters`; needs https addresses and restarts the core; while the old block is set it works as before, beside the list | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-authzen` | The `clearance` chart value `authzen` | `core.authzen` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-rbac` | The `clearance` chart value `rbac` | `auth.workload.authDelegator` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-route` | The `clearance` chart value `route` | `openshiftRoutes` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-vocabulary-gate-outside-groups` | The `clearance` chart value `vocabulary.gateOutsideGroups` | `gate.outsideGroups` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-vocabulary-gate-owner-fallback` | The `clearance` chart value `vocabulary.gateOwnerFallback` | `gate.ownerFallback` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-vocabulary-gate-release-stamps` | The `clearance` chart value `vocabulary.gateReleaseStamps` | `gate.releaseStamps` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-vocabulary-approver-aliases` | The `clearance` chart value `vocabulary.approverAliases` | `gate.approverAliases` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-vocabulary-automation-subjects` | The `clearance` chart value `vocabulary.automationSubjects` | `gate.automationSubjects` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-vocabulary-automation-issuers` | The `clearance` chart value `vocabulary.automationIssuers` | `gate.automationIssuers` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-slack-public-url` | The `clearance` chart value `slack.publicUrl` | `slack.publicURL` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-slack-web-url` | The `clearance` chart value `slack.webUrl` | `slack.webURL` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-attestation-rekor-url` | The `clearance` chart value `attestation.rekorUrl` | `attestation.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-api-attest-rekor-url` | The `clearance` chart value `api.attest.rekorUrl` | `api.attest.rekorURL` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-attestation-keyless-fulcio-url` | The `clearance` chart value `attestation.keyless.fulcioUrl` | `attestation.keyless.fulcioURL` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-grc-vanta-base-url` | The `clearance` chart value `grc.vanta.baseUrl` | `grc.vanta.baseURL` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-web-client-id` | The `clearance` chart value `web.clientID` | `web.clientId` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-api-definitions-interval` | The `clearance` chart value `api.definitionsInterval` | `api.definitionsSeconds` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-verify-page-network-policy-from` | The `clearance` chart value `verifyPage.networkPolicy.from` | `networkPolicy.verifyPage.from` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-verify-page-route` | The `clearance` chart value `verifyPage.route` | `verifyPage.openshiftRoute` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-sync-send-max-body` | The `clearance` chart value `sync.send.maxBody` | `sync.send.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-sync-receive-limits-max-body` | The `clearance` chart value `sync.receive.limits.maxBody` | `sync.receive.limits.maxBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-sync-receive-limits-max-stream-body` | The `clearance` chart value `sync.receive.limits.maxStreamBody` | `sync.receive.limits.maxStreamBodyBytes` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-extauthz-tls-secret-name` | The `clearance` chart value `extauthz.tls.secretName` | `extauthz.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-agent-labels` | The `clearance-argocd-agent` chart value `labels` | `applicationLabels` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-agent-annotations` | The `clearance-argocd-agent` chart value `annotations` | `applicationAnnotations` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-agent-issuer` | The `clearance-argocd-agent` chart value `issuer` | `tokenIssuer` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-agent-cmp-image` | The `clearance-argocd-agent` chart value `cmpImage` | `notes.cmpImage` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-agent-wait-image` | The `clearance-argocd-agent` chart value `waitImage` | `notes.waitImage` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-observe-k8s-webhook-tls-secret` | The `clearance-observe-k8s` chart value `webhook.tlsSecret` | `webhook.tls.existingSecret` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-observe-aws-rules` | The `clearance-observe-aws` chart value `rules` | `eventRules` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-observe-aws-rule-regions` | The `clearance-observe-aws` chart value `ruleRegions` | `eventRuleRegions` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
+| `D-values-observe-aws-rules-bundle` | The `clearance-observe-aws` chart value `rules_bundle` | `ruleset.override` | v0.79.0 | The next major version of the chart, and not before 2027-04-01 |
 
 ## Renamed chart values
 
@@ -1688,13 +1693,23 @@ Full page: https://docs.clearancehq.dev/install-argocd-plugin.md
 
 ---
 
-# Argo CD plugin prerequisites, sidecar and doctor
+# Argo CD plugin prerequisites and sidecar
 
 Source: https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md (depth 3)
 
-Prerequisites for the clearance-cmp Argo CD plugin, adding its sidecar to the repo-server, and checking it with doctor.
+Prerequisites for the clearance-cmp Argo CD plugin, and adding its sidecar to the repo-server.
 
 Full page: https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md
+
+---
+
+# Checking the Argo CD plugin with doctor
+
+Source: https://docs.clearancehq.dev/install-argocd-plugin/doctor.md (depth 3)
+
+clearance-cmp doctor, the preflight of the Argo CD plugin: every check, when it fails, and a sample of its output.
+
+Full page: https://docs.clearancehq.dev/install-argocd-plugin/doctor.md
 
 ---
 
@@ -1772,9 +1787,19 @@ Full page: https://docs.clearancehq.dev/upgrade/restore-and-recover.md
 
 Source: https://docs.clearancehq.dev/upgrade/notes-by-release.md (depth 3)
 
-What each Clearance release from 0.76.0 changes for an upgrader, and what to do before and after upgrading.
+What each Clearance release from 0.78.0 changes for an upgrader, and what to do before and after upgrading.
 
 Full page: https://docs.clearancehq.dev/upgrade/notes-by-release.md
+
+---
+
+# Upgrade notes for 0.76.0 to 0.77.0
+
+Source: https://docs.clearancehq.dev/upgrade/notes-0-76-to-0-77.md (depth 3)
+
+What the Clearance releases 0.76.0 to 0.77.0 change for an upgrader, and what to do before and after upgrading.
+
+Full page: https://docs.clearancehq.dev/upgrade/notes-0-76-to-0-77.md
 
 ---
 

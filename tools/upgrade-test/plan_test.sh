@@ -18,5 +18,10 @@ ok "a pre-release alone does not add a leg" '{"from":["v0.1.1"]}' v0.1.0 v0.1.1 
 ok "a single minor is one leg" '{"from":["v0.1.1"]}' v0.1.0 v0.1.1
 ok "a single tag is one leg" '{"from":["v0.5.0"]}' v0.5.0
 if printf 'v0.2.0-rc.1\nnot-a-tag\n' | "$here/plan.sh" >/dev/null 2>&1; then echo "FAIL: no stable tag was accepted"; fail=1; fi
+FROM=v0.67.0 ok "a tag asked for by hand is the only leg" '{"from":["v0.67.0"]}' v0.67.0 v0.67.3 v0.68.0
+FROM='' ok "an empty FROM is as none" '{"from":["v0.5.0"]}' v0.5.0
+for bad in v0.66.0 0.67.0 'v0.67.' 'v0.67.0"]}' $'v0.67.0\nv0.68.0' 'v0.6*'; do
+  if printf 'v0.67.0\nv0.68.0\n' | FROM="$bad" "$tool" >/dev/null 2>&1; then echo "FAIL: FROM $bad was accepted"; fail=1; fi
+done
 [ "$fail" = 0 ] && echo "plan_test: ok"
 exit "$fail"
