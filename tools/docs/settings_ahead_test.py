@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import settings_ahead as a  # noqa: E402
@@ -80,6 +81,12 @@ class ReleaseSchema(unittest.TestCase):
             self.assertIsNone(a.release_schema(d, "v2.0.0", False))
             with self.assertRaises(ValueError):
                 a.release_schema(d, "v2.0.0", True)
+
+    def test_without_git(self):
+        with mock.patch.object(a.subprocess, "run", side_effect=FileNotFoundError("git")):
+            self.assertIsNone(a.release_schema(".", "v1.0.0", False))
+            with self.assertRaises(ValueError):
+                a.release_schema(".", "v1.0.0", True)
 
 
 if __name__ == "__main__":

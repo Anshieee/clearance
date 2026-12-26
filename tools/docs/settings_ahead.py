@@ -35,11 +35,15 @@ def refused(schema, name):
 def release_schema(root, tag, published):
     """The schema at the tag. None when the tag is not there: a pull request's build names VERSION, which a release pull
     request raises before its tag exists. A build that is published names a release, so there the tag must be there."""
-    got = subprocess.run(["git", "show", f"{tag}:{SCHEMA}"], cwd=root, capture_output=True, text=True)
-    if got.returncode == 0:
-        return json.loads(got.stdout)
+    try:
+        got = subprocess.run(["git", "show", f"{tag}:{SCHEMA}"], cwd=root, capture_output=True, text=True)
+        if got.returncode == 0:
+            return json.loads(got.stdout)
+        why = got.stderr.strip()
+    except OSError as exc:  # no git on this computer
+        why = str(exc)
     if published:
-        raise ValueError(f"cannot read {SCHEMA} at the release {tag}: {got.stderr.strip()}")
+        raise ValueError(f"cannot read {SCHEMA} at the release {tag}: {why}")
     return None
 
 
