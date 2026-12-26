@@ -100,8 +100,8 @@ func TestAPacketNamesTheTreeThatWasCleared(t *testing.T) {
 	for _, c := range verify.Verify(dir, verify.Options{AttestKeys: keys, AttestKeysSrc: "test"}).Checks {
 		if c.Name == "attestation of "+held.ID {
 			checked = true
-			if c.Status == verify.Fail {
-				t.Errorf("a good attestation fails: %s %v", c.Detail, c.Findings)
+			if c.Status != verify.Pass {
+				t.Errorf("a good attestation does not verify: %s: %s %v", c.Status, c.Detail, c.Findings)
 			}
 		}
 	}
