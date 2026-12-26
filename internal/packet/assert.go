@@ -71,7 +71,23 @@ func evalClearedBeforeApply(pk *Packet, _ *builder) Assertion {
 		}
 	}
 	a.Note = "Population: changes with an applied outcome in the window. A clearance recorded earlier in the window or before it counts only if its record is in the window."
-	return finish(a)
+	a = finish(a)
+	// An outcome that does not count is on no row. It may still be of an apply, so with one the packet cannot say that every apply was
+	// cleared.
+	left := 0
+	for _, n := range pk.NotCounted {
+		if n.mayBeApply {
+			left++
+			a.note(n.Seq)
+		}
+	}
+	if left > 0 {
+		a.Note += fmt.Sprintf(" %d outcome(s) in the window do not count and are in no change (reports_not_counted): whether something was applied that was not cleared could not be decided from them.", left)
+		if a.Status == "met" {
+			a.Status = "not-evidenced"
+		}
+	}
+	return a
 }
 
 func evalApprovers(pk *Packet, _ *builder) Assertion {

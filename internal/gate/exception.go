@@ -319,11 +319,11 @@ func (s *Service) Report(ctx context.Context, ev store.Event, wr evidence.Writer
 	if err := CheckReport(ev, s.now()); err != nil {
 		return nil, err
 	}
-	if err := s.DecideExemption(ev); err != nil {
-		return nil, err
-	}
 	if ev[Unattached] != nil { // the caller may not report for this cluster (internal/server): no window, no outage policy, no change
 		return s.recordOnly(ctx, ev, wr)
+	}
+	if err := s.DecideExemption(ev); err != nil {
+		return nil, err
 	}
 	cluster, env, _ := where(ev)
 	id, _ := changeRef(ev)
@@ -339,7 +339,9 @@ func (s *Service) Report(ctx context.Context, ev store.Event, wr evidence.Writer
 			if c, err = load(ctx, tx, id); err != nil {
 				return err
 			}
-			if c != nil && !reportIsFor(ev, c) {
+			if c == nil { // the id can be computed before the change is registered: the record says that it was not known
+				ev[Unattached] = evidence.UnattachedReportNoChange
+			} else if !reportIsFor(ev, c) {
 				ev[Unattached] = "the report's " + NotTheChangesDestination + ": it is recorded, and the change stays as it is"
 				c = nil
 			}

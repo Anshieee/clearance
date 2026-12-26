@@ -524,11 +524,22 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	wr.Verified = recordVerified
 	// A gate exemption is decided before the event id is looked up: an agent that asks again for one it was granted
 	// carries the same event id, and the core decides again each time (CLEARANCE_PROTECTED_ENVIRONMENTS may have changed).
+	// One from a sender that may not speak for the cluster is recorded like its other reports, and refused: 200 would grant it.
+	notGranted := outOfScope && gate.AsksExemption(ev)
 	if s.opt.Gate != nil && gate.IsReport(body.Kind) {
-		if err := s.opt.Gate.DecideExemption(ev); err != nil {
+		var err error
+		if notGranted {
+			err = gate.CheckReport(ev, s.opt.Clock())
+		} else {
+			err = s.opt.Gate.DecideExemption(ev)
+		}
+		if err != nil {
 			exceptionError(w, err)
 			return
 		}
+	}
+	refuse := func() {
+		writeError(w, http.StatusForbidden, fmt.Sprintf("the exemption is not granted: %v", ev[gate.Unattached]))
 	}
 	// The writes in flight (SC-9): a slot is taken before the lookup and the append, or the write is refused 503 with
 	// Retry-After within the wait, with nothing written.
@@ -550,8 +561,11 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 			gaveUp(w)
 			return
 		}
-		prior, err := s.opt.Store.EventRecord(r.Context(), prov.Name, body.Kind, source, id)
+		prior, err := s.opt.Store.EventRecord(r.Context(), prov.Name, body.Kind, source, id, outOfScope)
 		switch {
+		case err == nil && notGranted:
+			refuse()
+			return
 		case err == nil:
 			ref := refOf(prior)
 			ref.Duplicate = true
@@ -631,6 +645,10 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	}
 	if slices.Contains(actedOn, body.Kind) {
 		s.noteIgnored(prov, p.ID, body.Kind, outOfScope, rec)
+	}
+	if notGranted {
+		refuse()
+		return
 	}
 	if body.Kind == "deploy.outcome" && s.opt.OnOutcome != nil {
 		s.opt.OnOutcome(rec)

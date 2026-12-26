@@ -103,7 +103,7 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 		id = ""
 		if ch, _ := ev["change"].(map[string]any); ch != nil {
 			if v, present := ch["id"]; present && v != "" { // no id at all (change {tree}) is not malformed
-				ev["unattached"] = "malformed change id: the outcome is recorded, not attached"
+				ev[Unattached] = evidence.UnattachedMalformedID
 			}
 		}
 	}
@@ -120,18 +120,18 @@ func (s *Service) RecordOutcome(ctx context.Context, ev store.Event, wr evidence
 		switch {
 		case id == "" || s.Config.Off:
 		case c == nil:
-			ev["unattached"] = "no such change: the outcome is recorded, not attached"
+			ev[Unattached] = evidence.UnattachedNoChange
 		case c.Subject != nil && c.Subject.Kind == KindTerraformPlan:
-			ev["unattached"] = "terraform-plan outcomes go through POST /v1/clearances/{id}/outcome: the outcome is recorded, not attached"
+			ev[Unattached] = evidence.UnattachedPlan
 		case !outcomeIsFor(ev, c):
 			// A registered provider may report any change's id; only an outcome for the change's own destination
 			// attaches (and so reaches the attestation).
-			ev["unattached"] = "the outcome's " + NotTheChangesDestination + " (" + c.Cluster + "/" + c.Env + ", " +
+			ev[Unattached] = "the outcome's " + NotTheChangesDestination + " (" + c.Cluster + "/" + c.Env + ", " +
 				c.App + "): the outcome is recorded, not attached"
 		case c.State != StateCleared:
 			// The evidence is kept, but only a cleared change takes an outcome (and so an attestation): the record
 			// says why this one was not attached.
-			ev["unattached"] = "the change is " + c.State + ", not cleared: the outcome is recorded, not attached"
+			ev[Unattached] = evidence.UnattachedState + c.State + evidence.UnattachedNotCleared
 		default:
 			attach = true
 		}
@@ -490,11 +490,12 @@ func (s *Service) SameRepoWorkflow(c *Change, p authn.Principal) bool {
 	return pycompat.MatchAny(p.ID, s.Config.Verifiers)
 }
 
-// Unattached is the member of a provider's report that says why the gate changed nothing for it. A provider cannot send it.
-const Unattached = "unattached"
-
-// NotTheChangesDestination is in the Unattached reason of a report that names a change of another destination or app.
-const NotTheChangesDestination = "destination or app is not the change's"
+// The reasons the gate changed nothing for a report are evidence's (evidence.StandingOf says what a reader may take from each).
+const (
+	Unattached               = evidence.Unattached
+	NotTheSendersCluster     = evidence.NotTheSendersCluster
+	NotTheChangesDestination = evidence.NotTheChangesDestination
+)
 
 // recordOnly appends a provider's report that must change nothing (Unattached is set).
 func (s *Service) recordOnly(ctx context.Context, ev store.Event, wr evidence.Writer) (store.Record, error) {

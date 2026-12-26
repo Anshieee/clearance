@@ -20,8 +20,11 @@ import (
 //   - a provider without, for a cluster another provider's entries name: none;
 //   - a provider without, for a cluster nobody names: counted, as before the rule. New logs a warning that names it.
 //
-// A report that does not count is recorded as sent, answered 200, and carries `unattached` with the reason: the gate
-// changes nothing for it, and gives it no break-glass window and no outage policy.
+// A report that does not count is recorded as sent, answered 200 (403 when it asks for a gate exemption), and carries `unattached` with the reason: the gate
+// changes nothing for it, gives it no break-glass window and no outage policy, and leaves it out of the window's closing record.
+//
+// A report that may be made for its cluster and names a change of another destination (the gate's check) leaves that change as it
+// is, and is a report about its own destination all the same: its window, and an applied tree that ends what ran there.
 
 // actedOn are the kinds of POST /v1/records that can change what the gate knows.
 var actedOn = []string{"deploy.outcome", gate.KindException, gate.KindDegraded}
@@ -47,16 +50,16 @@ func (s *Server) notItsCluster(prov *Provider, principal string, ev store.Event)
 			return ""
 		}
 		if cluster == "" {
-			return "the report names no cluster, and the sender may report only for the clusters of its provider's protection entries: recorded, not acted on"
+			return gate.NotTheSendersCluster + "the report names no cluster, and the sender may report only for the clusters of its provider's protection entries: recorded, not acted on"
 		}
-		return "the sender may not report for this cluster (its provider's protection entries do not name it): recorded, not acted on"
+		return gate.NotTheSendersCluster + "the sender may not report for this cluster (its provider's protection entries do not name it): recorded, not acted on"
 	}
 	if cluster == "" {
 		return ""
 	}
 	for i := range s.opt.Providers {
 		if s.opt.Providers[i].listsProtection(cluster) {
-			return "the sender may not report for this cluster (another provider's protection entries name it): recorded, not acted on"
+			return gate.NotTheSendersCluster + "the sender may not report for this cluster (another provider's protection entries name it): recorded, not acted on"
 		}
 	}
 	return ""

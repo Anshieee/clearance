@@ -79,6 +79,27 @@ type Packet struct {
 	// Observed is the freeze and incident views' list of every change the observation feeds saw inside the window and
 	// scope, cleared or not (absent in the packet view, whose exceptions section lists only what was not cleared).
 	Observed *ObservedChanges `json:"observed_changes,omitempty"`
+	// NotCounted are the deployment reports that do not count for the change they name: the sender may not speak for the cluster, or
+	// the change has another destination or is not known (Reason says which). They are carried records and in the coverage counts.
+	// The change they name does not reflect them. Of the second kind, an outcome has a row of its own in Changes ("seq-<n>"), and an
+	// exception or outage is in Exceptions, for the report's own destination. Absent when there is none.
+	NotCounted []NotCounted `json:"reports_not_counted,omitempty"`
+}
+
+// NotCounted is one report that the core recorded and did not take for the change it names.
+type NotCounted struct {
+	Seq       int64    `json:"seq"`
+	TS        string   `json:"ts"`
+	Kind      string   `json:"kind"`             // the record's tool: deploy.outcome, deploy.exception or deploy.degraded
+	Change    string   `json:"change,omitempty"` // the change the report names; its row does not reflect the report
+	App       string   `json:"app,omitempty"`
+	Env       string   `json:"env,omitempty"`
+	Cluster   string   `json:"cluster,omitempty"`
+	Reporter  Reporter `json:"reported_by"`
+	Principal string   `json:"principal,omitempty"` // who sent it, as the core authenticated them
+	Reason    string   `json:"reason"`
+
+	mayBeApply bool // a deploy.outcome on no row at all that does not say it applied nothing
 }
 
 // MaxObservedChanges caps the observed-changes section; past it Truncated is set and Count is still the whole count.
@@ -233,7 +254,7 @@ type Assertion struct {
 	Statement string `json:"statement"`
 	Evaluator string `json:"evaluator"`
 	// Status: met (every record in the population supports it), met-with-exceptions, claimed-only (the population rests on claimed fields), not-met, or not-evidenced (an
-	// empty population, or a window whose feeds could not be verified, supports nothing).
+	// empty population, a window whose feeds could not be verified, or an outcome that does not count, supports nothing).
 	Status      string  `json:"status"`
 	Population  int     `json:"population"`
 	Supported   int     `json:"supported"`

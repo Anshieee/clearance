@@ -110,7 +110,7 @@ instead.
 | --- | --- |
 | `packet.json` | The canonical packet |
 | `packet.pdf` | The PDF presentation |
-| `csv/*.csv` | `coverage`, `coverage-scopes`, `observed-changes` (freeze and incident views), `degraded-windows`, `assertions`, `changes`, `human-cleared`, `ai-identities`, `exceptions`, `policy-changes`, `acceptances`, and `values` when a change has a readback or declared values. A cell a spreadsheet would read as a formula is prefixed so it stays text |
+| `csv/*.csv` | `coverage`, `coverage-scopes`, `observed-changes` (freeze and incident views), `degraded-windows`, `assertions`, `changes`, `human-cleared`, `ai-identities`, `exceptions`, `policy-changes`, `acceptances`, `values` when a change has a readback or declared values, and `reports-not-counted` when there are [such reports](#reports-that-are-not-counted). A cell a spreadsheet would read as a formula is prefixed so it stays text |
 | `evidence/records.jsonl` | The originals: every record from the first to the last in the window, plus the context records the statements read (a feed's last health record before the window; the record directly before one of the window's, by `seq`, when it is dated before the window and is not that last one, as records written close together can be dated out of order; the [flips the core wrote](evidence.md) still in force, which those records alone do not show; the assessments, resolutions and verifications of the window's observations), one canonical record per line **with its `hash`**. Drop `hash`, canonicalize, SHA-256: that is the hash |
 | `evidence/proofs.json` | An inclusion proof (RFC 6962 audit path) for each carried record the checkpoint covers |
 | `ledger/checkpoint.txt` | The latest witnessed checkpoint as published: a C2SP signed note with the log's signature and the witnesses' countersignatures |
@@ -187,7 +187,7 @@ disagree about the same records; the offline verifier rebuilds them ([verify.md]
 
 **Control assertions.** For each mapping, each control's assertions with a status: `met` (every record in the
 population supports it), `met-with-exceptions`, `claimed-only` (everything in the population rests on a claimed field),
-`not-met`, or `not-evidenced` (nothing to test, or a window whose feeds could not be verified: an absence of exceptions
+`not-met`, or `not-evidenced` (nothing to test, an apply that [may have been left out](#reports-that-are-not-counted), or a window whose feeds could not be verified: an absence of exceptions
 supports nothing there). Each carries the population, how many records support it, how many only claim it, how many fail,
 and the seqs behind the failures. The evaluators (named in the mapping data) are:
 
@@ -294,6 +294,25 @@ Experimental. For an applied change of a kind loaded from a pack, the packet say
 - At most 2,000 lines are printed for a change, differences first. A count follows, with how many of the rest were not checked.
 - `packet.json` has `readback` and `values` on the change, and `csv/values.csv` has one row a value, with `readback_before_latest_outcome` true when the readback is, or by its time may be, of an earlier apply. A packet with no such
   change has neither. `clearance verify` checks the readback's record like any other, not these lines.
+
+## Reports that are not counted
+
+The core records every `deploy.outcome`, `deploy.exception` and `deploy.degraded` it takes, also one that does not count for the change it
+names. The record says why in `unattached`. The packet carries such a record, counts it in the coverage statement's totals, and lists it in
+`reports_not_counted` (CSV `reports-not-counted.csv`, a section of the PDF) with its seq, sender, change and reason. An incident's timeline
+marks it. The row of the change it names does not reflect it. A packet with no such report has no such list.
+
+| Why | What else the packet shows |
+| --- | --- |
+| The sender [may not speak for the cluster](upgrade/notes-by-release.md#reports-own-cluster), or a reason this release does not know | Nothing. If such an outcome may be of an apply, the assertion that every apply was cleared (`deploy-cleared-before-apply`) is `not-evidenced` and not `met`, and its note gives the number of them |
+| The change has another destination or app, is not known, has a malformed id, or is a Terraform plan (whose outcome has its own route) | What the report says of its own destination. An outcome has a row of its own, `seq-<n>`, with no clearance, so an apply still counts against the assertion that every apply was cleared. An exception or outage is under Exceptions |
+
+An outcome for the change's own destination while the change **is not cleared** has a reason too, and is shown on the change's row: something was
+applied that nobody had cleared.
+
+A verifier of a release before 0.80.0 checks these records like any other, ignores the list, and passes the packet. A packet that such a
+release made can show the report on the change's row
+([why the two differ](upgrade/notes-by-release.md#reports-own-cluster)).
 
 ## Freeze and incident reports
 

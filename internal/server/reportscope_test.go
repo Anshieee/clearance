@@ -23,6 +23,9 @@ import (
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/core"
+	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/packet"
 	"github.com/jfillman/clearance/internal/personcli"
 	"github.com/jfillman/clearance/internal/server"
 	"github.com/jfillman/clearance/internal/store"
@@ -159,6 +162,9 @@ func TestAReportOutsideItsClusterChangesNothing(t *testing.T) {
 			if u, _ := last["unattached"].(string); !strings.Contains(u, "recorded") {
 				t.Errorf("the record does not say why it changed nothing: %v", last["unattached"])
 			}
+			if want := map[string]evidence.Standing{"cluster": evidence.ReportNotCounted, "destination": evidence.ReportNotItsChange}[c.reason]; evidence.StandingOf(last) != want {
+				t.Errorf("a reader of the chain takes it as %d, want %d: %v", evidence.StandingOf(last), want, last["unattached"])
+			}
 			if c.reason == "cluster" && (last["breakglass"] != nil || last["outage_policy"] != nil) {
 				t.Errorf("the core added a window or a policy to a report that does not count: %v %v", last["breakglass"], last["outage_policy"])
 			}
@@ -224,12 +230,127 @@ func TestAReportOutsideItsClusterIsInNoWindow(t *testing.T) {
 	if last := lastScopeRecord(f); last["breakglass"] != id {
 		t.Errorf("the cluster's own report is not tied to the window: %v", last["breakglass"])
 	}
-	// An exemption for an environment of the other cluster is a record that says it does not count.
-	b := exemption("staging", "active", time.Now().Add(24*time.Hour), nil)
-	b["provider"] = "agent-dev"
-	f.do("POST", "/v1/records", agentDev, b).want(t, 200, "")
-	if lastScopeRecord(f)["unattached"] == nil {
-		t.Error("the exemption is recorded as if the cluster had it")
+	own, _ := gate.SeqInt(lastScopeRecord(f)["seq"])
+	// The record that closes the window lists the cluster's own report and not the other.
+	f.do("POST", "/v1/breakglass/"+id+"/close", "user:admin", nil).want(t, 200, "")
+	closed := lastScopeRecord(f)
+	b1, _ := json.Marshal(closed["changes"])
+	if closed["tool"] != "breakglass.close" || strings.Count(string(b1), `"seq"`) != 1 || !strings.Contains(string(b1), fmt.Sprintf(`"seq":%d`, own)) {
+		t.Errorf("the closing record %v lists %s, want only seq %d", closed["tool"], b1, own)
+	}
+}
+
+// 200 is what an agent takes as the core's consent, so an exemption for another cluster is refused. The attempt is recorded once with
+// its reason, and counted. One that says it ended or was refused asks for nothing, and is recorded as any other report.
+func TestAnExemptionForAnotherClusterIsRefusedAndRecorded(t *testing.T) {
+	in := time.Now().Add(24 * time.Hour)
+	ask := func(env, state string, expires time.Time) map[string]any {
+		b := exemption(env, state, expires, nil)
+		b["provider"] = "agent-dev"
+		b["record"].(map[string]any)["source"] = map[string]any{"name": "argocd-agent", "event_id": "gx-" + env + "-" + state}
+		return b
+	}
+	for name, c := range map[string]map[string]any{
+		"requested": ask("staging", "requested", in),
+		"active":    ask("staging", "active", in),
+		"expiring":  ask("staging", "expiring", in),
+		// These two are 409 for the cluster's own agent, and not recorded.
+		"a protected environment": ask("prod", "requested", in),
+		"too long":                ask("staging", "requested", time.Now().Add(200*24*time.Hour)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := protectionFixture(t, "")
+			n := len(f.records())
+			for range 3 { // the agent asks again: refused again, and no second record
+				a := f.do("POST", "/v1/records", agentDev, c).want(t, 403, "")
+				if msg, _ := a.body["error"].(string); !strings.Contains(msg, "exemption is not granted") || !strings.Contains(msg, "may not report for this cluster") {
+					t.Fatalf("the answer does not say why: %v", a.body)
+				}
+				if len(f.records()) != n+1 {
+					t.Fatalf("%d records, want 1", len(f.records())-n)
+				}
+			}
+			last := lastScopeRecord(f)
+			if u, _ := last["unattached"].(string); !strings.HasPrefix(u, gate.NotTheSendersCluster) || last["breakglass"] != nil {
+				t.Errorf("recorded with %v, window %v", last["unattached"], last["breakglass"])
+			}
+			if m := scopeMetrics(t, f); !strings.Contains(m, `reason="cluster"} 1`) {
+				t.Errorf("not counted:\n%s", m)
+			}
+		})
+	}
+	f := protectionFixture(t, "")
+	for _, state := range []string{"expired", "refused"} {
+		f.do("POST", "/v1/records", agentDev, ask("staging", state, in)).want(t, 200, "")
+		if lastScopeRecord(f)["unattached"] == nil {
+			t.Errorf("%s: recorded as if the cluster had it", state)
+		}
+	}
+	n := len(f.records())
+	bad := ask("staging", "requested", in)
+	delete(bad["record"].(map[string]any)["exception"].(map[string]any)["exemption"].(map[string]any), "reason")
+	f.do("POST", "/v1/records", agentDev, bad).want(t, 400, "")
+	if len(f.records()) != n {
+		t.Error("a malformed exemption is recorded")
+	}
+	// The cluster's own agent is granted it as before.
+	f.do("POST", "/v1/records", agentProd, exemption("staging", "requested", in, nil)).want(t, 200, "")
+}
+
+// Two clusters' agents under one provider share the space of event ids. A report about the other cluster with an id that the real report
+// has, before it or after it, neither takes the real one's place nor is taken for it.
+func TestAReportOutsideItsClusterDoesNotTakeAnEventID(t *testing.T) {
+	const a, b = "clearance-system/clearance-argocd-agent", "prod-b/clearance-system/clearance-argocd-agent"
+	for _, on := range []string{"memory", "postgres"} {
+		for _, outsideFirst := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, outside first %v", on, outsideFirst), func(t *testing.T) {
+				dsn := ""
+				if on == "postgres" {
+					dsn = pgDSN(t)
+				}
+				f := noteFixtureOn(t, noteProviders(t, "several-clusters"), dsn)
+				reg := registration(headSHA)
+				reg["treeDigest"], reg["cluster"] = scopeTree, "prod-a"
+				id := f.do("POST", "/v1/clearances", ci, reg).want(t, 200, "").body["id"].(string)
+				f.do("POST", "/v1/clearances/"+id+"/clear", "user:erin", nil).want(t, 200, "")
+				runs := func() bool {
+					l, err := f.core.Store.LastApplied(context.Background(), "prod-a", "prod", "gate-api")
+					return err == nil && l.ChangeID == id
+				}
+				send := func(who string, applied bool) map[string]any {
+					body := scopeOutcome("argocd-agent", id, scopeTree, applied, map[string]any{"cluster": "prod-a", "environment": "prod"})
+					body["record"].(map[string]any)["source"] = map[string]any{"name": "argocd-agent", "event_id": "op-1"}
+					return f.do("POST", "/v1/records", who, body).want(t, 200, "").body
+				}
+				seqs := map[string]any{}
+				order := []string{b, a}
+				if !outsideFirst {
+					order = []string{a, b}
+				}
+				for _, who := range order {
+					got := send(who, who == a)
+					if got["duplicate"] == true {
+						t.Fatalf("%s: answered as a duplicate: %v", who, got)
+					}
+					seqs[who] = got["seq"]
+					if counted := lastScopeRecord(f)["unattached"] == nil; counted != (who == a) {
+						t.Errorf("%s: counted %v", who, counted)
+					}
+				}
+				if !runs() {
+					t.Error("the real outcome did not count")
+				}
+				n := len(f.records())
+				for _, who := range order { // each again: its own first answer
+					if got := send(who, who == a); got["duplicate"] != true || got["seq"] != seqs[who] {
+						t.Errorf("%s again: %v, want a duplicate of seq %v", who, got, seqs[who])
+					}
+				}
+				if len(f.records()) != n || !runs() {
+					t.Errorf("%d new records after the repeats, runs %v", len(f.records())-n, runs())
+				}
+			})
+		}
 	}
 }
 
@@ -497,5 +618,83 @@ func TestTheUpgradeNotesListOfSenders(t *testing.T) {
 		if got := run(tool); got != want {
 			t.Errorf("%s:\n%q, want\n%q", tool, got, want)
 		}
+	}
+}
+
+// A change's id can be computed from the pull request before the change is registered. A report that names it then says that it was not
+// known, and stays a report about its own destination, with its window and outage policy. The change that comes later has nothing of it,
+// in the gate and in a packet.
+func TestAReportBeforeTheChangeIsRegisteredIsNotAboutIt(t *testing.T) {
+	build := func(t *testing.T, f *fixture) *packet.Packet {
+		t.Helper()
+		now := time.Now().UTC()
+		res, err := packet.Build(context.Background(), f.core.Store, packet.Params{From: now.Add(-time.Hour), To: now.Add(time.Hour), Now: now.Add(time.Hour), Version: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Packet
+	}
+	row := func(t *testing.T, pk *packet.Packet, id string) string {
+		t.Helper()
+		for _, c := range pk.Changes {
+			if c.ID == id {
+				c.FirstTS, c.Seqs, c.Request = "", nil, nil // when and where in the chain it was registered
+				b, _ := json.Marshal(c)
+				return string(b)
+			}
+		}
+		t.Fatalf("no row for %s", id)
+		return ""
+	}
+	alone := protectionFixture(t, "")
+	id := scopeChange(t, alone, false, false) // the id that this registration gives
+	want := row(t, build(t, alone), id)
+	for name, report := range map[string]func(id string) map[string]any{
+		"exception": func(id string) map[string]any { return scopeException("agent-dev", id, inDev) },
+		"degraded":  func(id string) map[string]any { return scopeDegraded("agent-dev", id, inDev) },
+		"outcome":   func(id string) map[string]any { return scopeOutcome("agent-dev", id, scopeTree, false, inDev) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := protectionFixture(t, "")
+			f.core.Gate.Config.Admins, f.core.Gate.Config.Protected = []string{"user:admin"}, []string{"hangar-prod/prod", "hangar-dev/dev"}
+			f.do("POST", "/v1/breakglass", "user:admin", map[string]any{"reason": "a repair", "ttl": "45m", "cluster": "hangar-dev", "env": "dev"}).want(t, 200, "")
+			f.do("POST", "/v1/records", agentDev, report("")).want(t, 200, "")
+			none := lastScopeRecord(f)
+			f.do("POST", "/v1/records", agentDev, report(id)).want(t, 200, "")
+			last := lastScopeRecord(f)
+			if u, _ := last["unattached"].(string); evidence.StandingOf(last) != evidence.ReportNotItsChange || !strings.HasPrefix(u, "no such change") {
+				t.Errorf("a reader takes it as the change's: %v", last["unattached"])
+			}
+			// The gate treats it as one that names no change.
+			for _, k := range []string{"breakglass", "outage_policy"} {
+				if a, b := fmt.Sprint(none[k]), fmt.Sprint(last[k]); a != b {
+					t.Errorf("%s: %s, and %s for a report that names no change", k, b, a)
+				}
+			}
+			if name != "outcome" && last["breakglass"] == nil {
+				t.Error("the report is not tied to its own destination's window")
+			}
+			if got := scopeChange(t, f, false, false); got != id {
+				t.Fatalf("registered as %s, not %s", got, id)
+			}
+			if a := f.do("GET", "/v1/clearances/"+id, ci, nil).want(t, 200, ""); a.body["state"] != "holding" || a.body["outcome"] != nil {
+				t.Errorf("state %v, outcome %v", a.body["state"], a.body["outcome"])
+			}
+			pk := build(t, f)
+			if got := row(t, pk, id); got != want {
+				t.Errorf("the change's row:\n%s\nwithout the report:\n%s", got, want)
+			}
+			seq, _ := gate.SeqInt(last["seq"])
+			placed := false
+			for _, c := range pk.Changes {
+				placed = placed || c.ID == fmt.Sprintf("seq-%d", seq)
+			}
+			for _, x := range pk.Exceptions.Rows {
+				placed = placed || x.Seq == seq
+			}
+			if !placed || len(pk.NotCounted) != 1 || pk.NotCounted[0].Seq != seq {
+				t.Errorf("the report has a place of its own: %v; listed: %+v", placed, pk.NotCounted)
+			}
+		})
 	}
 }
