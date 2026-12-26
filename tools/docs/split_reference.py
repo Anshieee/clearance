@@ -142,7 +142,7 @@ UPGRADE = [
         "## Restoring from a backup"]),
     ("notes-0-69-to-0-75", "Upgrading: notes for 0.69.1 to 0.75.0", [
         "## 0.69.1: the change id covers the app, environment and cluster"]),
-    ("notes-by-release", "Upgrading: notes for each release", [
+    ("notes-0-76-to-0-77", "Upgrading: notes for 0.76.0 to 0.77.0", [
         "## 0.76.0: the gate's remaining keys follow the migration step",
         "## 0.77.0: `core.correlation.businessKey` needs an HMAC key"]),
 ]

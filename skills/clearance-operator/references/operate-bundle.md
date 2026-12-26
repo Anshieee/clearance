@@ -1776,9 +1776,19 @@ Full page: https://docs.clearancehq.dev/upgrade/restore-and-recover.md
 
 Source: https://docs.clearancehq.dev/upgrade/notes-by-release.md (depth 3)
 
-What each Clearance release from 0.76.0 changes for an upgrader, and what to do before and after upgrading.
+What each Clearance release from 0.78.0 changes for an upgrader, and what to do before and after upgrading.
 
 Full page: https://docs.clearancehq.dev/upgrade/notes-by-release.md
+
+---
+
+# Upgrade notes for 0.76.0 to 0.77.0
+
+Source: https://docs.clearancehq.dev/upgrade/notes-0-76-to-0-77.md (depth 3)
+
+What the Clearance releases 0.76.0 to 0.77.0 change for an upgrader, and what to do before and after upgrading.
+
+Full page: https://docs.clearancehq.dev/upgrade/notes-0-76-to-0-77.md
 
 ---
 
