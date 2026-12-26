@@ -88,6 +88,10 @@ request's title or description does not mention: name it there and say why it do
 an edit of the text, re-run the failed jobs. `python3 tools/docs/settings_diff.py --base origin/main` shows the same
 before you push (without `--text-file` it takes the text to be empty).
 
+Do not use the new setting in `docs/examples` until a release has it: readers install the latest release with those files,
+and its chart refuses a setting it does not know. The lists of settings need no such care, because the site marks what the
+latest release does not have yet.
+
 ## GitHub Actions are pinned by commit SHA
 
 A workflow or composite action uses a third-party action as `owner/repo@<full commit SHA> # <version>`, never by

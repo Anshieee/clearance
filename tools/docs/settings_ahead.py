@@ -12,6 +12,8 @@ import subprocess
 SCHEMA = "charts/clearance/values.schema.json"
 PAGES = re.compile(r"install/settings/[^/]+\.md")
 _ROW = re.compile(r"^\| (`[A-Za-z0-9_.]+`(?:<br>`[A-Za-z0-9_.]+`)*) \|(.*)\| (.*) \|$")
+# Keys that can name or refuse a setting too. refused() does not read them, so it stops at one instead of leaving out a mark.
+_UNREAD = ("$ref", "allOf", "anyOf", "oneOf", "if", "patternProperties")
 _START = '<div class="clr-settings" markdown>'
 
 
@@ -19,6 +21,9 @@ def refused(schema, name):
     """Whether a values file with this setting fails the schema because the name is unknown."""
     node = schema
     for part in name.split("."):
+        unread = [k for k in _UNREAD if k in node]
+        if unread:
+            raise ValueError(f"{SCHEMA} has {', '.join(unread)} above {part!r} of {name}: teach refused() to read it")
         known = node.get("properties", {})
         if part in known:
             node = known[part]

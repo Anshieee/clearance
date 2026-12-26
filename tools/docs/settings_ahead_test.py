@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of settings_ahead.py. Standard library only, and git for the last class."""
+import json
 import re
 import subprocess
 import sys
@@ -35,6 +36,17 @@ class Refused(unittest.TestCase):
         for name, want in {"oidc.issuer": False, "oidc.new": True, "new": True, "labels.any.thing": False,
                            "apps.shop.owner": False, "apps.shop.new": True}.items():
             self.assertEqual(a.refused(SCHEMA, name), want, name)
+
+    def test_a_schema_it_cannot_read_fails(self):
+        for key in ("$ref", "allOf", "anyOf", "oneOf", "if", "patternProperties"):
+            with self.assertRaises(ValueError, msg=key):
+                a.refused({"properties": {"oidc": {key: {}, "additionalProperties": False}}}, "oidc.issuer")
+        self.assertFalse(a.refused({"properties": {"max": {"anyOf": []}}}, "max"))  # the type of the setting itself
+
+    def test_the_chart_of_this_tree_has_every_setting_listed(self):
+        schema = json.loads((ROOT / a.SCHEMA).read_text())
+        for page in (ROOT / "docs/install/settings").glob("*.md"):
+            self.assertEqual(a.mark(page.read_text(), schema, "v0.0.1"), page.read_text(), page.name)
 
 
 class Mark(unittest.TestCase):
