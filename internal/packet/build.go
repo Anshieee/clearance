@@ -623,7 +623,7 @@ func (b *builder) changesSection() section {
 			c.Exceptions = append(c.Exceptions, seqOf(r))
 		case "deploy.outcome":
 			o := b.outcomeOf(r)
-			fail := o.Applied != nil && !*o.Applied || o.Error != "" || failedHealth(o.Health)
+			fail := o.saysFailed()
 			if o.Rollback == nil && c.Outcome != nil {
 				o.Rollback = c.Outcome.Rollback // a rollback reported earlier stands until another says otherwise
 			}
@@ -659,6 +659,11 @@ func failedHealth(h string) bool {
 		return true
 	}
 	return false
+}
+
+// saysFailed is whether the report says that the deployment failed.
+func (o *Outcome) saysFailed() bool {
+	return o.Applied != nil && !*o.Applied || o.Error != "" || failedHealth(o.Health)
 }
 
 func (b *builder) outcomeOf(r Record) *Outcome {
@@ -946,10 +951,20 @@ func (b *builder) notCounted() section {
 		if app == "" {
 			app = str(obj(r, "change"), "app")
 		}
-		applied := boolp(obj(r, "outcome")["applied"])
-		rows = append(rows, NotCounted{mayBeApply: evidence.StandingOf(r) == evidence.ReportNotCounted && str(r, "tool") == "deploy.outcome" && (applied == nil || *applied),
-			Seq: seqOf(r), TS: b.ts(r), Kind: str(r, "tool"), Change: str(obj(r, "change"), "id"), App: app, Env: env,
-			Cluster: cluster, Reporter: reporterOf(r), Principal: str(obj(r, "caller"), "principal"), Reason: str(r, evidence.Unattached)})
+		n := NotCounted{Seq: seqOf(r), TS: b.ts(r), Kind: str(r, "tool"), Change: str(obj(r, "change"), "id"), App: app, Env: env,
+			Cluster: cluster, Reporter: reporterOf(r), Principal: str(obj(r, "caller"), "principal"), Reason: str(r, evidence.Unattached)}
+		if evidence.StandingOf(r) == evidence.ReportNotCounted {
+			switch n.Kind {
+			case "deploy.outcome":
+				o := b.outcomeOf(r)
+				n.mayBeApply, n.failed = o.Applied == nil || *o.Applied, o.saysFailed()
+			case gate.KindException:
+				n.class = exceptionClass(str(obj(r, "exception"), "kind"))
+			case gate.KindDegraded:
+				n.class = ClassDegraded
+			}
+		}
+		rows = append(rows, n)
 	}
 	return section{add, func(pk *Packet) { pk.NotCounted = rows }}
 }

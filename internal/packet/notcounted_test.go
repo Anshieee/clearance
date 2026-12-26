@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -230,12 +231,137 @@ func TestAnApplyWithAWrongChangeIDStillFailsClearedBeforeApply(t *testing.T) {
 	for _, why := range []string{evidence.NotTheSendersCluster + "recorded, not acted on", "a reason that a later core writes"} {
 		a := result("ch-0000000000000000", why, true)
 		if a.Status != "not-evidenced" || a.Failed != 0 || a.Population != plain.Population || a.Supported != plain.Supported || len(a.Seqs) != 1 ||
-			!strings.Contains(a.Note, "1 outcome(s)") || !strings.Contains(a.Note, "reports_not_counted") {
+			!strings.Contains(a.Note, "1 deployment outcome(s)") || !strings.Contains(a.Note, "reports_not_counted") {
 			t.Errorf("%s: %+v", why, a)
 		}
 		// One that says nothing was applied hides no apply.
 		if a := result("ch-0000000000000000", why, false); jsonOf(t, a) != jsonOf(t, plain) {
 			t.Errorf("%s, not applied: %+v", why, a)
+		}
+	}
+}
+
+// Each assertion that a report would have been in, had it counted, is no longer good and says why. A status that is not good stays, and so
+// does every assertion that the report has nothing to do with.
+func TestAReportThatDoesNotCountTakesTheGoodStatusOfItsAssertions(t *testing.T) {
+	dest := map[string]any{"cluster": "hangar-prod", "environment": "prod"}
+	build := func(bad bool, evs ...store.Event) *packet.Packet {
+		t.Helper()
+		st := miniChain(t, healthFor("2026-10-09T00:00:00Z", "hangar-prod"))
+		l := &labber{t: t, st: st}
+		about := map[string]any{"change": change("ch-00000000000000f6", "web", "prod", "hangar-prod", 2, "holding"), "subject": manifestSubject('b'), "destination": dest}
+		l.add(coreW, gate("2026-11-02T10:00:00Z", "deploy.request", "web", "prod", about))
+		l.add(coreW, gate("2026-11-02T10:01:00Z", "deploy.clear", "web", "prod", about))
+		l.add(coreMatchedW, gate("2026-11-02T10:05:00Z", "deploy.outcome", "web", "prod", map[string]any{"destination": dest, "matched": true,
+			"change": map[string]any{"id": "ch-00000000000000f6"}, "outcome": map[string]any{"applied": true}}))
+		if bad { // an apply that nobody cleared, which failed and was rolled back, and two exceptions that count
+			l.add(argoW, gate("2026-11-02T11:00:00Z", "deploy.outcome", "web", "prod", map[string]any{"destination": dest, "change": map[string]any{"id": "ch-00000000000000f7"},
+				"outcome": map[string]any{"applied": true, "health": "degraded", "rollback": map[string]any{"available": true, "used": true}}}))
+			for _, kind := range []string{"out-of-band", "monitoring-protection"} {
+				l.add(argoW, gate("2026-11-02T12:00:00Z", "deploy.exception", "web", "prod", map[string]any{"destination": dest, "coverage": "out-of-band-detected",
+					"exception": map[string]any{"kind": kind}}))
+			}
+		}
+		for _, ev := range evs {
+			l.add(argoW, ev)
+		}
+		p := params(t)
+		p.Scopes = []string{"hangar-prod"}
+		res, err := packet.Build(bg, st, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Packet
+	}
+	assertions := func(pk *packet.Packet) map[string]packet.Assertion {
+		out := map[string]packet.Assertion{}
+		for _, c := range pk.Assertions {
+			for _, a := range c.Assertions {
+				out[a.Evaluator] = a
+			}
+		}
+		return out
+	}
+	good, bad := build(false), build(true)
+	for pk, want := range map[*packet.Packet]map[string]string{
+		good: {"deploy-cleared-before-apply": "met", "outcome-matches-cleared": "met", "failures-rolled-back": "not-evidenced", "no-unauthorized-changes": "met",
+			"monitoring-protected": "met", "exceptions-resolved": "not-evidenced"},
+		bad: {"deploy-cleared-before-apply": "met-with-exceptions", "outcome-matches-cleared": "met-with-exceptions", "failures-rolled-back": "claimed-only",
+			"no-unauthorized-changes": "not-met", "monitoring-protected": "not-met", "exceptions-resolved": "not-evidenced"},
+	} {
+		for e, status := range want {
+			if a := assertions(pk)[e]; a.Status != status {
+				t.Fatalf("the cases below show nothing: without the report %s is %q, want %q: %+v", e, a.Status, status, a)
+			}
+		}
+	}
+	if !strings.HasPrefix(good.Exceptions.Clean, "No exceptions detected") {
+		t.Fatalf("without the report the list is not clean: %+v", good.Exceptions)
+	}
+
+	outcome := func(m map[string]any) map[string]any { return map[string]any{"outcome": m} }
+	exception := func(kind string) map[string]any { return map[string]any{"exception": map[string]any{"kind": kind}} }
+	for _, c := range []struct {
+		name, tool string
+		body       map[string]any
+		of         []string // the assertions it takes the good status from
+		clean      bool     // whether the exceptions list may still be called clean
+	}{
+		{"an apply", "deploy.outcome", outcome(map[string]any{"applied": true}), []string{"deploy-cleared-before-apply", "outcome-matches-cleared"}, true},
+		{"it does not say", "deploy.outcome", outcome(map[string]any{}), []string{"deploy-cleared-before-apply", "outcome-matches-cleared"}, true},
+		{"a failure, not applied", "deploy.outcome", outcome(map[string]any{"applied": false}), []string{"failures-rolled-back"}, true},
+		{"an apply that failed", "deploy.outcome", outcome(map[string]any{"applied": true, "health": "degraded"}),
+			[]string{"deploy-cleared-before-apply", "outcome-matches-cleared", "failures-rolled-back"}, true},
+		{"out-of-band", "deploy.exception", exception("out-of-band"), []string{"no-unauthorized-changes"}, false},
+		{"drift", "deploy.exception", exception("drift"), []string{"no-unauthorized-changes"}, false},
+		{"monitoring", "deploy.exception", exception("monitoring-protection"), []string{"monitoring-protected"}, false},
+		{"a refusal", "deploy.exception", exception("attempted-refused"), nil, false},
+		{"an exemption", "deploy.exception", exception("gate-exemption"), nil, false},
+		{"an outage", "deploy.degraded", map[string]any{"outage": map[string]any{"from": "2026-11-03T09:00:00Z", "to": "2026-11-03T10:00:00Z"}}, nil, false},
+	} {
+		for _, why := range []string{outsideWhy, "a reason that a later core writes"} {
+			for _, plain := range []*packet.Packet{good, bad} {
+				ev := gate("2026-11-03T10:00:00Z", c.tool, "web", "prod", map[string]any{"destination": dest, "unattached": why})
+				for k, v := range c.body {
+					ev[k] = v
+				}
+				pk := build(plain == bad, ev)
+				if len(pk.NotCounted) != 1 {
+					t.Fatalf("%s: %d listed", c.name, len(pk.NotCounted))
+				}
+				before, after := assertions(plain), assertions(pk)
+				for e, a := range after {
+					b := before[e]
+					if !slices.Contains(c.of, e) {
+						if e != "records-checkpointed" && jsonOf(t, a) != jsonOf(t, b) { // that one counts every carried record
+							t.Errorf("%s, %s: %s moved:\n%+v\n%+v", c.name, why, e, b, a)
+						}
+						continue
+					}
+					want := b.Status
+					if want == "met" || want == "met-with-exceptions" {
+						want = "not-evidenced"
+					}
+					if a.Status != want || a.Population != b.Population || a.Supported != b.Supported || a.Failed != b.Failed || a.ClaimedOnly != b.ClaimedOnly {
+						t.Errorf("%s, %s: %s was %+v and is %+v, want %s", c.name, why, e, b, a, want)
+					}
+					if len(a.Seqs) != len(b.Seqs)+1 || a.Seqs[len(a.Seqs)-1] != pk.NotCounted[0].Seq || !strings.HasPrefix(a.Note, b.Note+" 1 ") ||
+						!strings.Contains(a.Note, "reports_not_counted") {
+						t.Errorf("%s, %s: %s does not point at the report: %+v", c.name, why, e, a)
+					}
+				}
+				if plain == bad {
+					continue
+				}
+				if c.clean {
+					if jsonOf(t, pk.Exceptions) != jsonOf(t, good.Exceptions) {
+						t.Errorf("%s: the exceptions moved: %+v", c.name, pk.Exceptions)
+					}
+				} else if pdf := flat(packet.PDF(pk)); pk.Exceptions.Clean != "" || !strings.Contains(pk.Exceptions.Unverified, "1 report(s) of an exception or an outage") ||
+					strings.Contains(pdf, "No exceptions detected") || !strings.Contains(pdf, "NOT A CLEAN LIST") {
+					t.Errorf("%s: the empty list still reads as clean: %+v", c.name, pk.Exceptions)
+				}
+			}
 		}
 	}
 }

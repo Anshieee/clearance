@@ -414,7 +414,8 @@ core does not change that change.
 
 **What evidence shows.** A report that does not count for the change it names stays in the chain. An evidence packet carries its record and
 lists it under `reports_not_counted`, and the Map lists it on the target's detail, both with the reason. It does not move the row of the
-change it names, and no count of the Map. The AWS detector does not take a report for another's cluster as the explanation of a state write. `clearance verify` of
+change it names, and no count of the Map. In a packet, an assertion that would have tested such a report is `not-evidenced` and not `met`
+([which ones](https://docs.clearancehq.dev/packet.md#reports-that-are-not-counted)), and an empty exceptions list is not called clean. The AWS detector does not take a report for another's cluster as the explanation of a state write. `clearance verify` of
 an older release accepts such a packet and does not mention the list.
 
 **A packet that you make again for an old period can differ from the earlier one.** Before 0.80.0 a packet let a `deploy.outcome` set the

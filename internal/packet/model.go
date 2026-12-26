@@ -99,7 +99,10 @@ type NotCounted struct {
 	Principal string   `json:"principal,omitempty"` // who sent it, as the core authenticated them
 	Reason    string   `json:"reason"`
 
-	mayBeApply bool // a deploy.outcome on no row at all that does not say it applied nothing
+	// Set only on a report that is on no row at all (evidence.ReportNotCounted): what it would have been, for the assertions.
+	mayBeApply bool   // an outcome that does not say it applied nothing
+	failed     bool   // an outcome that says the deployment failed
+	class      string // an exception's or an outage's class
 }
 
 // MaxObservedChanges caps the observed-changes section; past it Truncated is set and Count is still the whole count.

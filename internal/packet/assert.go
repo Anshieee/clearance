@@ -21,6 +21,45 @@ var evaluators = map[string]evaluator{
 	"monitoring-protected":         evalMonitoring,
 }
 
+// leftOut says, per evaluator, which reports that do not count would have been in its population had they counted, and what they may be.
+// Such a report is on no row and under no exception, so the evaluator cannot see it. exceptions-resolved has no entry: its population is
+// observations, and a deployment report is not one.
+var leftOut = map[string]struct {
+	would func(NotCounted) bool
+	kind  string
+	what  string
+}{
+	"deploy-cleared-before-apply": {func(n NotCounted) bool { return n.mayBeApply }, "deployment outcome(s)", "applies that nobody cleared"},
+	"outcome-matches-cleared":     {func(n NotCounted) bool { return n.mayBeApply }, "deployment outcome(s)", "applies of something else than what was cleared"},
+	"failures-rolled-back":        {func(n NotCounted) bool { return n.failed }, "deployment outcome(s)", "failures that nobody rolled back"},
+	"no-unauthorized-changes":     {func(n NotCounted) bool { return n.class == ClassOutOfBand }, "exception(s)", "changes that nobody cleared"},
+	"monitoring-protected":        {func(n NotCounted) bool { return n.class == ClassMonitoring }, "exception(s)", "changes to the monitoring"},
+}
+
+// withLeftOut is the assertion of an evaluator with the reports it could not see: a good status becomes not-evidenced, since the packet
+// lists something that may speak against it. Any other status stays.
+func withLeftOut(a Assertion, evaluator string, reports []NotCounted) Assertion {
+	l, ok := leftOut[evaluator]
+	if !ok {
+		return a
+	}
+	count := 0
+	for _, n := range reports {
+		if l.would(n) {
+			count++
+			a.note(n.Seq)
+		}
+	}
+	if count == 0 {
+		return a
+	}
+	a.Note += fmt.Sprintf(" %d %s in the window are not used here: the sender may not report for that cluster, or the record gives a reason this release does not know. They are listed in reports_not_counted. They may be %s, so this assertion is not reported as met.", count, l.kind, l.what)
+	if a.Status == "met" || a.Status == "met-with-exceptions" {
+		a.Status = "not-evidenced"
+	}
+	return a
+}
+
 const maxSeqs = 50
 
 func finish(a Assertion) Assertion {
@@ -71,23 +110,7 @@ func evalClearedBeforeApply(pk *Packet, _ *builder) Assertion {
 		}
 	}
 	a.Note = "Population: changes with an applied outcome in the window. A clearance recorded earlier in the window or before it counts only if its record is in the window."
-	a = finish(a)
-	// An outcome that does not count is on no row. It may still be of an apply, so with one the packet cannot say that every apply was
-	// cleared.
-	left := 0
-	for _, n := range pk.NotCounted {
-		if n.mayBeApply {
-			left++
-			a.note(n.Seq)
-		}
-	}
-	if left > 0 {
-		a.Note += fmt.Sprintf(" %d outcome(s) in the window do not count and are in no change (reports_not_counted): whether something was applied that was not cleared could not be decided from them.", left)
-		if a.Status == "met" {
-			a.Status = "not-evidenced"
-		}
-	}
-	return a
+	return finish(a)
 }
 
 func evalApprovers(pk *Packet, _ *builder) Assertion {
@@ -248,7 +271,7 @@ func (b *builder) evaluate(pk *Packet, maps []Mapping) []Control {
 		for _, c := range m.Controls {
 			ctl := Control{Framework: m.Framework, Version: m.Version, Control: c.ID, Title: c.Title}
 			for _, as := range c.Assertions {
-				a := evaluators[as.Evaluator](pk, b)
+				a := withLeftOut(evaluators[as.Evaluator](pk, b), as.Evaluator, pk.NotCounted)
 				a.ID, a.Statement, a.Evaluator = as.ID, as.Statement, as.Evaluator
 				ctl.Assertions = append(ctl.Assertions, a)
 			}

@@ -31,7 +31,7 @@ Status: **Built** (C-5; the offline verifier is C-4, built: [verify.md](verify.m
 - **No clean list on a blind window.** The sentence "No exceptions detected" is printed only beside a window in which
   every observed scope had a collector whose feed was healthy for the whole of it. A feed that stops makes a blind
   window; a scope with no collector prints **blind**; no scope at all is blind. Otherwise the empty list says why it is
-  not a clean one.
+  not a clean one, and so does an empty list beside an exception or outage that [does not count](#reports-that-are-not-counted).
 - **Assertions that rest on verified fields only.** Control mappings are data; a record that supports an assertion only
   through a field the writer merely claimed is counted as `claimed_only` and is not support.
 - **Argo CD and Terraform side by side.** A change's subject is a rendered manifest tree or a saved plan; the packet
@@ -187,7 +187,7 @@ disagree about the same records; the offline verifier rebuilds them ([verify.md]
 
 **Control assertions.** For each mapping, each control's assertions with a status: `met` (every record in the
 population supports it), `met-with-exceptions`, `claimed-only` (everything in the population rests on a claimed field),
-`not-met`, or `not-evidenced` (nothing to test, an apply that [may have been left out](#reports-that-are-not-counted), or a window whose feeds could not be verified: an absence of exceptions
+`not-met`, or `not-evidenced` (nothing to test, a report of its kind that [does not count](#reports-that-are-not-counted), or a window whose feeds could not be verified: an absence of exceptions
 supports nothing there). Each carries the population, how many records support it, how many only claim it, how many fail,
 and the seqs behind the failures. The evaluators (named in the mapping data) are:
 
@@ -238,7 +238,7 @@ changes it proposed, the provenance levels, and the model versions (claimed by t
 | `gate-exemption` | A platform exemption from the Argo CD agent's gate rule for one Application, until a date (`deploy.exception` kind `gate-exemption`, [gate.md](gate/exceptions.md#gate-exemptions-the-cores-decision)). Listed only when the window has one: a packet without one lists the seven classes above, as before |
 
 When the list is empty the section prints "No exceptions detected" **only** if the coverage statement's
-`window_verified` is true, else it says the list is not a clean one and why.
+`window_verified` is true and no exception or outage was left out as a [report that does not count](#reports-that-are-not-counted), else it says the list is not a clean one and why.
 
 **Policy changes.** `definition.load/unload/reject` records, and each time the policy in force on the gate's records
 (`policy.ref`, `policy.version`) changed.
@@ -304,8 +304,16 @@ marks it. The row of the change it names does not reflect it. A packet with no s
 
 | Why | What else the packet shows |
 | --- | --- |
-| The sender [may not speak for the cluster](upgrade/notes-by-release.md#reports-own-cluster), or a reason this release does not know | Nothing. If such an outcome may be of an apply, the assertion that every apply was cleared (`deploy-cleared-before-apply`) is `not-evidenced` and not `met`, and its note gives the number of them |
+| The sender [may not speak for the cluster](upgrade/notes-by-release.md#reports-own-cluster), or a reason this release does not know | Nothing. An assertion that would have tested the report is `not-evidenced` where it would be `met` or `met-with-exceptions`, and its note gives the number of such reports. See the next table |
 | The change has another destination or app, is not known, has a malformed id, or is a Terraform plan (whose outcome has its own route) | What the report says of its own destination. An outcome has a row of its own, `seq-<n>`, with no clearance, so an apply still counts against the assertion that every apply was cleared. An exception or outage is under Exceptions |
+
+| Report left out | Assertions (by evaluator) that cannot be `met` |
+| --- | --- |
+| An outcome that does not say that nothing was applied | `deploy-cleared-before-apply`, `outcome-matches-cleared` |
+| An outcome that says the deployment failed | `failures-rolled-back` (never `met`: only the note changes) |
+| An exception: out-of-band, drift, untraced apply or digest mismatch | `no-unauthorized-changes` |
+| An exception: monitoring protection | `monitoring-protected` |
+| Any other exception, or an outage | None |
 
 An outcome for the change's own destination while the change **is not cleared** has a reason too, and is shown on the change's row: something was
 applied that nobody had cleared.
