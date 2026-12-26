@@ -509,6 +509,12 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	// The verified caller (GW-6, revision 11): the provider and the principal this request authenticated as, set by the
 	// core over anything the body carried, so a session-reader can tell which gateway opened a task.
 	ev["caller"] = callerField(prov, p)
+	outOfScope := false
+	if s.opt.Gate != nil && !s.opt.Gate.Config.Off && slices.Contains(actedOn, body.Kind) {
+		if why := s.notItsCluster(prov, p.ID, ev); why != "" {
+			ev[gate.Unattached], outOfScope = why, true
+		}
+	}
 	res, err := observe.Check(body.Kind, ev, vocab.Get())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -622,6 +628,9 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		s.log.ErrorContext(r.Context(), "records: recording failed", "error", err.Error())
 		writeError(w, http.StatusServiceUnavailable, "the record could not be recorded")
 		return
+	}
+	if slices.Contains(actedOn, body.Kind) {
+		s.noteIgnored(prov, p.ID, body.Kind, outOfScope, rec)
 	}
 	if body.Kind == "deploy.outcome" && s.opt.OnOutcome != nil {
 		s.opt.OnOutcome(rec)

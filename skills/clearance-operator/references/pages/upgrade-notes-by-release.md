@@ -309,6 +309,114 @@ files. From 0.79.0 a full list counts as not complete, so the change is tier 3 a
 - **There is nothing to set**, and the rule is in the core: it applies with an older `clearance register` too.
 - **Rollback** is open. An older core gives the tier by its own rules.
 
+## 0.80.0: a deployment report counts only for the sender's own clusters {#reports-own-cluster}
+
+This is for installs where something reports deployments to the core: the Argo CD agent, a sync hook, or a sender of your own that
+posts `deploy.outcome`, `deploy.exception` or `deploy.degraded` to `POST /v1/records`. From 0.80.0 the core acts on such a report only
+when its sender may speak for the cluster. The `protection` entries of the
+[registered providers](https://docs.clearancehq.dev/core/binary-api.md#registered-providers-clearance_providers) (`providers` in the chart) say who may.
+Terraform outcomes sent to `POST /v1/clearances/{change_id}/outcome` are not affected.
+
+**Before you upgrade, give every sender an entry for every cluster it reports for.** Older cores read the same entries, so you can
+add them now.
+
+1. **Find the senders.** As an auditor, list who reported in the last 30 days, and for which cluster. Do the same with
+   `--tool deploy.exception` and `--tool deploy.degraded`:
+
+    ```shell
+    clearance evidence --tool deploy.outcome --since 720h --all -o json |
+      jq -r '(.items[] | [.caller.provider, .caller.principal, (.destination.cluster // "no cluster")] | @tsv),
+             (if .next then "NOT ALL: there are older records" else empty end)' | sort | uniq -c
+    ```
+
+    Each line is a provider, its principal and a cluster. The command reads the
+   newest 2,000 records at most. If the list has the line `NOT ALL`, read the older ones too, with `--until` and the time of the oldest record
+   you have seen. Add a sender that you know of and that reported nothing in that time.
+
+2. **Write the entries**, `<principal>=<cluster>`, both exactly as the list shows them. An entry must match one of the
+   provider's `principals`, or the core does not start. Write the whole principal and not a `*`: a pattern that matches another cluster's
+   agent lets that agent report for this cluster too.
+
+    One agent, on the core's own cluster:
+
+    ```yaml
+    # example: one-agent
+    providers:
+      - name: argocd-agent
+        version: "1.0.0"
+        principals: ["clearance-system/clearance-argocd-agent"]
+        kinds: [deploy.outcome, deploy.exception, deploy.degraded]
+        protection: ["clearance-system/clearance-argocd-agent=prod-a"]
+    ```
+
+    The agent on several clusters, under one provider. A sender that itself reports for two clusters has two entries with the same
+    principal:
+
+    ```yaml
+    # example: several-clusters
+    providers:
+      - name: argocd-agent
+        version: "1.0.0"
+        principals:
+          - clearance-system/clearance-argocd-agent
+          - prod-b/clearance-system/clearance-argocd-agent
+        kinds: [deploy.outcome, deploy.exception, deploy.degraded]
+        protection:
+          - clearance-system/clearance-argocd-agent=prod-a
+          - prod-b/clearance-system/clearance-argocd-agent=prod-b
+    ```
+
+    A sync hook beside the agent. **Keep the hook's provider after the agent's**: a cluster's protected pairs belong to the first provider
+    that names the cluster, and with the hook first the agent's own list of them is refused (403):
+
+    ```yaml
+    # example: hook-beside-agent
+    providers:
+      - name: argocd-agent
+        version: "1.0.0"
+        principals: ["clearance-system/clearance-argocd-agent"]
+        kinds: [deploy.outcome, deploy.exception, deploy.degraded]
+        protection: ["clearance-system/clearance-argocd-agent=prod-a"]
+      - name: sync-hook
+        version: "1.0.0"
+        principals: ["argocd/deploy-report"]
+        kinds: [deploy.outcome]
+        protection: ["argocd/deploy-report=prod-a"]
+    ```
+
+3. **Give no entry to a provider that reports about Terraform workspaces**, such as the detector for untraced applies. Its reports name
+   no cluster, and with an entry they would not count. If one provider sends both kinds, split it in two.
+
+**If an entry is missing:**
+
+- **On a cluster that any provider's entries name**, the report no longer counts. This is the usual case where an agent has an entry
+  and a hook beside it has none. The core still answers 200 and records the report, with the reason in `unattached`, but:
+    - the change gets no outcome and no attestation, and the core does not know that its version runs;
+    - so its token and its grant end 7 days (by default) after it was cleared, although the application still runs it. With the
+      admission policy in `Deny` the namespace then refuses matched writes;
+    - an exception that the sender reports no longer ends the change's token.
+- **On a cluster that nobody's entries name**, the report counts as before, and the core warns at each start.
+
+To repair it, add the entry, then sync the application again: the core does not act later on a report it has already recorded. If the
+7 days are over, release the version again.
+
+The report must also be about the change it names: the same application, environment and cluster. Any other is recorded
+and changes nothing.
+
+**After the upgrade, check three things:**
+
+- **The start warning.** The core's log line `providers without protection entries` names the providers that may send these reports and
+  have no entry, in two fields. `providers` have `kinds` that name one of the three: it must be empty, except for a provider that reports about
+  Terraform workspaces. `providers_without_kinds` may send every kind, so a provider that never reports a deployment is in it too, such as
+  the Argo CD plugin's: check it only for a sender from your list in step 1.
+- **The counter** `clearance_reports_not_acted_on_total` (with `core.metricsListen` set) has no line with a `source`. If it has one, `source`
+  is the provider and `reason` says why: `cluster` is a missing entry, `destination` is a report about another target than its change's.
+  The log names the principal, at most once an hour. **Look again a day after the upgrade**, when each sender has reported: the counter
+  starts at zero with each start of the core, and the harm of a missing entry comes only after 7 days.
+- **One deployment on each cluster**: `clearance changes show <id>` shows its outcome.
+
+**Rollback** is open. An older core acts on every report again.
+
 ## Older releases
 
 The notes for 0.76.0 to 0.77.0 are on [a page of their own](https://docs.clearancehq.dev/upgrade/notes-0-76-to-0-77.md):
