@@ -35,6 +35,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+# shellcheck source=tools/node-images.sh
+. "$root/tools/node-images.sh"
 : "${IMAGE_REPO:?}" "${IMAGE_TAG:?}" "${WITNESS_IMAGE_REPO:?}" "${WITNESS_IMAGE_TAG:?}"
 context=$(kubectl config current-context)
 case $context in
@@ -215,7 +217,7 @@ unset pw
 kubectl -n "$ns" create secret generic drill-ledger-key --from-file=ledger-key="$work/ledger-key" >/dev/null
 kubectl -n "$ns" create secret generic drill-witness-key --from-file=witness-key="$work/witness-key" >/dev/null
 kubectl -n "$ns" create secret generic drill-signing-key --from-file=signing-key.pem="$work/signing-key.pem" >/dev/null
-kubectl -n "$ns" apply -f "$here/postgres.yaml" >/dev/null
+node_manifest "$here/postgres.yaml" | kubectl -n "$ns" apply -f - >/dev/null
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
 cat > "$work/witness.yaml" <<Y

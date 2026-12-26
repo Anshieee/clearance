@@ -19,6 +19,8 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tools/node-images.sh
+. "$here/../../tools/node-images.sh"
 ns=clearance
 values=$here/../../charts/clearance/ci/install-values.yaml
 # The product domain the test values name (a new install's line, docs/product-domain.md).
@@ -65,7 +67,7 @@ keyfile=$(mktemp)
 openssl ecparam -name prime256v1 -genkey -noout -out "$keyfile" 2>/dev/null
 kubectl -n "$ns" create secret generic clearance-attest-key --from-file=attest-key.pem="$keyfile" >/dev/null
 rm -f "$keyfile"
-kubectl -n "$ns" apply -f "$here/postgres.yaml"
+node_manifest "$here/postgres.yaml" | kubectl -n "$ns" apply -f -
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
 version_args=()

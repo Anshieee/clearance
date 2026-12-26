@@ -13,6 +13,8 @@ on:
       - "internal/core/**"
       - "charts/clearance/**"
       - "tools/upgrade-test/**"
+      - "tools/node-images.sh"
+      - "tools/retry.sh"
       - "VERSION" # a release change: the test starts from the newest tag, which may be new since the last run
       - ".github/workflows/upgrade.yaml"
   push:
@@ -22,6 +24,8 @@ on:
       - "internal/compat/**"
       - "charts/clearance/**"
       - "tools/upgrade-test/**"
+      - "tools/node-images.sh"
+      - "tools/retry.sh"
       - "VERSION" # a release change: the test starts from the newest tag, which may be new since the last run
       - ".github/workflows/upgrade.yaml"
   workflow_call:
