@@ -224,18 +224,93 @@ func diffPointers(before, after any, prefix string, out map[string]struct{}) {
 	out[prefix] = struct{}{}
 }
 
-// FieldViolations is len(scope.field_violations(pointers, deny)).
-func (c *Globs) FieldViolations(pointers map[string]struct{}, deny []string) int {
+// DeniedChanges counts the places where before and after differ and the pattern list deny covers the place or any field in
+// the part that came, went or was replaced there. A pointer list cannot answer that: it names an added part by its own
+// pointer only. Lists are compared index by index, so an entry that moves counts like one that changed.
+func (c *Globs) DeniedChanges(before, after any, deny []string) int {
+	if len(deny) == 0 {
+		return 0
+	}
+	return c.deniedChanges(before, after, "", deny)
+}
+
+func (c *Globs) deniedChanges(before, after any, ptr string, deny []string) int {
+	if pycompat.Equal(before, after) {
+		return 0
+	}
 	n := 0
-	for p := range pointers {
-		for _, g := range deny {
-			if c.Pointer(g).MatchString(p) {
-				n++
-				break
+	one := func(v any, p string) {
+		if c.holdsDenied(v, p, deny) {
+			n++
+		}
+	}
+	bm, bIsMap := before.(*pycompat.Map)
+	am, aIsMap := after.(*pycompat.Map)
+	if bIsMap && aIsMap {
+		for i := range bm.Len() {
+			k, bv := bm.At(i)
+			p := ptr + "/" + ptrEscape(k)
+			if av, ok := am.Get(k); ok {
+				n += c.deniedChanges(bv, av, p, deny)
+			} else {
+				one(bv, p)
+			}
+		}
+		for i := range am.Len() {
+			k, av := am.At(i)
+			if _, ok := bm.Get(k); !ok {
+				one(av, ptr+"/"+ptrEscape(k))
+			}
+		}
+		return n
+	}
+	bl, bIsList := before.([]any)
+	al, aIsList := after.([]any)
+	if bIsList && aIsList {
+		both := min(len(bl), len(al))
+		for i := range both {
+			n += c.deniedChanges(bl[i], al[i], ptr+"/"+strconv.Itoa(i), deny)
+		}
+		for _, rest := range [][]any{bl[both:], al[both:]} {
+			for i, v := range rest {
+				one(v, ptr+"/"+strconv.Itoa(both+i))
+			}
+		}
+		return n
+	}
+	if c.holdsDenied(before, ptr, deny) || c.holdsDenied(after, ptr, deny) {
+		n++
+	}
+	return n
+}
+
+// holdsDenied says whether deny covers ptr or any field of v, the value at ptr.
+func (c *Globs) holdsDenied(v any, ptr string, deny []string) bool {
+	at := ptr
+	if at == "" {
+		at = "/"
+	}
+	for _, g := range deny {
+		if c.Pointer(g).MatchString(at) {
+			return true
+		}
+	}
+	switch v := v.(type) {
+	case *pycompat.Map:
+		for i := range v.Len() {
+			k, e := v.At(i)
+			if c.holdsDenied(e, ptr+"/"+ptrEscape(k), deny) {
+				return true
+			}
+		}
+	case []any:
+		for i, e := range v {
+			if c.holdsDenied(e, ptr+"/"+strconv.Itoa(i), deny) {
+				return true
 			}
 		}
 	}
-	return n
+	return false
 }
 
 // FieldOutsideAllow is len(scope.field_outside_allow(pointers, allow)).

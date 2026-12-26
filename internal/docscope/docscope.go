@@ -316,6 +316,10 @@ func (c *Config) Problems(files []any) ([]Problem, error) {
 		fp := pv.(string)
 		before, _ := fm.GetStr("before")
 		content, _ := fm.GetStr("content")
+		if before == nil {
+			problems = append(problems, c.wholeFile(fp, "no `before` was sent: its current content, or an empty text for a new file"))
+			continue
+		}
 		base, err := loadIfStr(before)
 		var head any
 		if err == nil {
@@ -617,7 +621,27 @@ func changes(base, head any, pointer string, depth int) ([]change, error) {
 		}
 		return out, nil
 	}
-	return []change{{pointer, base, head}}, nil
+	// A value of another kind: the change is at the pointer itself, and a map or list that came or went counts field by
+	// field too, as if it had been added or removed. The Python reference names the pointer only.
+	out := []change{{pointer, base, head}}
+	for _, side := range []struct {
+		is   bool
+		b, h any
+	}{{bIsMap || bIsList, base, missing}, {hIsMap || hIsList, missing, head}} {
+		if !side.is {
+			continue
+		}
+		sub, err := changes(side.b, side.h, pointer, depth+1)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range sub {
+			if c.ptr != pointer {
+				out = append(out, c)
+			}
+		}
+	}
+	return out, nil
 }
 
 // --- tighten-only comparison -----------------------------------------------------------------
