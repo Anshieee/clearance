@@ -448,7 +448,9 @@ def moved_anchor_table(name):
         for _, _, text, slug in anchors_of(front_matter_split((DOCS / (new + ".md")).read_text())[1]):
             there.setdefault(text, "%s/#%s" % (new, slug))
     table = {}
-    for _, _, text, slug in anchors_of(front_matter_split("\n".join(old_lines_of(name)))[1]):
+    for n, (_, _, text, slug) in enumerate(anchors_of(front_matter_split("\n".join(old_lines_of(name)))[1])):
+        if n == 0:
+            continue  # the page's own title: when it changes, an old link to it still opens the top of the page
         if here.get(slug) != text:
             if text not in there:
                 sys.exit("%s.md: the heading %r is on neither the page nor its new pages" % (name, text))
