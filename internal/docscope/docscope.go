@@ -417,14 +417,14 @@ func get(m *pycompat.Map, k any) any {
 	return missing
 }
 
-// eqTop is Python ==, with MISSING equal only to itself.
+// eqTop is pycompat.Same, with MISSING equal only to itself: a value that goes from `1` to `true` has changed.
 func eqTop(a, b any) bool {
 	_, am := a.(missingT)
 	_, bm := b.(missingT)
 	if am || bm {
 		return am && bm
 	}
-	return pycompat.Equal(a, b)
+	return pycompat.Same(a, b)
 }
 
 func named(items []any) bool {
@@ -478,7 +478,7 @@ func pairList(base, head []any) []pair {
 	for hi, hv := range head {
 		found := -1
 		for i, bv := range base {
-			if !used[i] && pycompat.Equal(bv, hv) {
+			if !used[i] && pycompat.Same(bv, hv) {
 				found = i
 				break
 			}
@@ -873,10 +873,10 @@ func (k *Keyed) problems(base, head any) ([]Problem, error) {
 			}
 		}
 		// `b and h`: a dict here is truthy when it has a key, and every item has its key.
-		if bok && hok && !pycompat.Equal(bt, ht) {
+		if bok && hok && !pycompat.Same(bt, ht) {
 			out = append(out, Problem{ptr + "/" + esc(k.Attribute), k.Rule,
 				fill(k.Changed, name, pycompat.Str(bt), pycompat.Str(ht), "changed"), k.Changed.Hint})
-		} else if protected && !(bok && hok && pycompat.Equal(bv, hv)) {
+		} else if protected && !(bok && hok && pycompat.Same(bv, hv)) {
 			what := "changed"
 			if !bok {
 				what = "added"

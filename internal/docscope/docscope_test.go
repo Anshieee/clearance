@@ -194,6 +194,7 @@ func TestAChangeOfTypeIsComparedFieldByField(t *testing.T) {
 		{"list to map, a cluster comes", "pipelines: {ci: [{name: a}]}", "pipelines: {ci: {steps: [{name: a, cluster: x}]}}", "GP-SCOPE-001 /pipelines/ci/steps/a/cluster"},
 		{"map to list, a step is not required", "pipelines: {ci: {steps: [{name: a}]}}", "pipelines: {ci: [{name: a, required: false}]}", "GP-SCOPE-002 /pipelines/ci/a/required"},
 		{"map to list, nothing else", "pipelines: {ci: {steps: [{name: a}]}}", "pipelines: {ci: [{name: a}]}", ""},
+		{"unnamed list to null, a cluster goes", "pipelines: {ci: [{i: a}, {i: b, cluster: x}]}", "pipelines: {ci: null}", "GP-SCOPE-001 /pipelines/ci/-1/cluster"},
 		{"list to map, nothing else", "pipelines: {ci: [{name: a}]}", "pipelines: {ci: {steps: [{name: a}]}}", ""},
 	} {
 		if got := strings.Join(rulesOf(t, c, tc.before, tc.content), ";"); got != tc.want {
@@ -211,6 +212,34 @@ func TestAFileWithAnOperationIsRefusedWhole(t *testing.T) {
 		ps, err := c.Problems(files)
 		if err != nil || len(ps) != 1 || ps[0].Rule != "GP-SCOPE-001" || ps[0].Message != "cicd.yaml: `op` is not supported: send the file's whole new content" {
 			t.Errorf("op %v: %+v %v", op, ps, err)
+		}
+	}
+}
+
+// `1` and `true` are two values in a file: one that becomes the other is a change in the fields, the list entries and the invariants.
+func TestANumberThatBecomesABoolIsAChange(t *testing.T) {
+	c := config(t, `[
+ {"pattern":"/secrets","agentScope":"human"},
+ {"pattern":"/list","agentScope":"human"},
+ {"pattern":"/envs","agentScope":"open"}
+]`, proposeFinding)
+	c.Keyed = []Keyed{{Rule: "TIER", At: "/envs", Key: "name", Attribute: "tier", Changed: Template{"{key} {what}", "h"},
+		Protected: []any{"flight"}, ProtectedChange: Template{"{key} {what}", "h"}}}
+	if err := c.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, before, content, want string }{
+		{"a field", "secrets: {a: 1}", "secrets: {a: true}", "GP-SCOPE-001 /secrets/a"},
+		{"a field, back", "secrets: {a: false}", "secrets: {a: 0}", "GP-SCOPE-001 /secrets/a"},
+		{"a field, 1 and 1.0", "secrets: {a: 1}", "secrets: {a: 1.0}", ""},
+		{"a list entry", "list: [1, 2]", "list: [true, 2]", "GP-SCOPE-001 /list/0"},
+		{"the attribute", "envs: [{name: a, tier: 1}]", "envs: [{name: a, tier: true}]", "TIER /envs/a/tier"},
+		{"a protected item", "envs: [{name: a, tier: flight, required: 1}]", "envs: [{name: a, tier: flight, required: true}]", "TIER /envs/a"},
+		{"a protected item, the same", "envs: [{name: a, tier: flight, required: 1}]", "envs: [{name: a, tier: flight, required: 1}]", ""},
+		{"an item that is not protected", "envs: [{name: a, tier: ground, required: 1}]", "envs: [{name: a, tier: ground, required: true}]", ""},
+	} {
+		if got := strings.Join(rulesOf(t, c, tc.before, tc.content), ";"); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }
