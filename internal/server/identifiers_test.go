@@ -55,7 +55,7 @@ func loggedFixture(t *testing.T, cfg core.Config) (*fixture, *syncBuffer) {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	srv := httptest.NewServer(c.Server.Handler())
+	srv := httptest.NewServer(sizedHandler(t, c, c.Server.Handler()))
 	t.Cleanup(srv.Close)
 	return &fixture{t: t, core: c, srv: srv}, log
 }
