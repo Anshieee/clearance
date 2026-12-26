@@ -6,7 +6,8 @@ and DOC-14, decision D-2).
                               A page that already exists keeps its front matter; only its body is rewritten. With no
                               NAME, every page that is not FROZEN.
   split_reference.py anchors  write docs/javascripts/reference-anchors.js: every anchor of the old pages mapped to
-                              the new page and anchor, read from the old pages and the new ones.
+                              the new page and anchor, read from the old pages and the new ones. With --check it
+                              writes nothing and fails when the committed map differs (docs CI runs this).
   split_reference.py links    rewrite links into the old anchors in the other docs pages to the new pages.
   split_reference.py words [NAME ...]  compare the old pages with the new: words per page, and every line that differs.
 
@@ -485,8 +486,14 @@ def cmd_anchors(args):
         out[name] = {a: "%s/%s/#%s" % (name, fn, slug) for a, (fn, slug) in table.items()}
     for name in MOVED:
         out[name] = moved_anchor_table(name)
-    Path("docs/javascripts").mkdir(exist_ok=True)
-    Path("docs/javascripts/reference-anchors.js").write_text(JS_HEAD + json.dumps(out, indent=1, sort_keys=True) + JS_TAIL.replace("PAGES", "|".join(n.replace("/", "\\/") for n in out)))
+    js = Path("docs/javascripts/reference-anchors.js")
+    new = JS_HEAD + json.dumps(out, indent=1, sort_keys=True) + JS_TAIL.replace("PAGES", "|".join(n.replace("/", "\\/") for n in out))
+    if args.check:
+        if js.read_text() != new:
+            sys.exit("%s is not what the pages give: run `python3 tools/docs/split_reference.py anchors` and commit the result" % js)
+        print("%s is up to date with the pages" % js)
+        return
+    js.write_text(new)
     print("wrote docs/javascripts/reference-anchors.js: " + ", ".join("%s %d anchors" % (k, len(v)) for k, v in out.items()))
 
 
@@ -587,6 +594,7 @@ def main():
     ap.add_argument("command", choices=("split", "anchors", "links", "words"))
     ap.add_argument("names", nargs="*", metavar="NAME", help="split, words: these old pages only")
     ap.add_argument("--sizes", action="store_true", help="words: only check the size of each page")
+    ap.add_argument("--check", action="store_true", help="anchors: write nothing, fail when the committed map differs")
     args = ap.parse_args()
     for name in args.names:
         if name not in PLANS and not (args.command == "words" and name in MOVED):
