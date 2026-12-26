@@ -14,6 +14,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
+# shellcheck source=tools/node-images.sh
+. "$root/tools/node-images.sh"
 ns=clearance
 test_ns=clearance-gw4
 IMAGE_TAG=${IMAGE_TAG:-ci}
@@ -44,7 +46,7 @@ kubectl -n "$ns" create secret generic clearance-db \
   --from-literal=uri="postgres://clearance:${pw}@postgres.${ns}.svc:5432/clearance?sslmode=disable" >/dev/null
 unset pw
 kubectl -n "$ns" create configmap clearance-gw4-agents --from-file=demo-agent.yaml="$here/agent.yaml"
-kubectl -n "$ns" apply -f "$root/tools/chart-install-test/postgres.yaml"
+node_manifest "$root/tools/chart-install-test/postgres.yaml" | kubectl -n "$ns" apply -f -
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
 helm install clearance "$root/charts/clearance" -n "$ns" -f "$here/values.yaml" \
@@ -55,7 +57,8 @@ helm install clearance "$root/charts/clearance" -n "$ns" -f "$here/values.yaml" 
 kubectl -n "$test_ns" create configmap scripts --from-file="$here/client.py" --from-file="$here/mcp_server.py"
 config=$(sed -e "s|\${EXTAUTHZ}|clearance-extauthz.${ns}.svc:9191|" -e "s|\${TEST_NS}|${test_ns}|" "$here/agentgateway.yaml")
 kubectl -n "$test_ns" create configmap agentgateway --from-literal=config.yaml="$config"
-kubectl -n "$test_ns" apply -f "$here/workloads.yaml" -f "$here/client.yaml"
+node_manifest "$here/workloads.yaml" | kubectl -n "$test_ns" apply -f -
+node_manifest "$here/client.yaml" | kubectl -n "$test_ns" apply -f -
 kubectl -n "$test_ns" rollout status deploy/sample-mcp --timeout=180s
 kubectl -n "$test_ns" rollout status deploy/agentgateway --timeout=180s
 kubectl -n "$test_ns" wait --for=condition=Ready pod/client --timeout=180s

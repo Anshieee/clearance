@@ -3,12 +3,14 @@ name: restore-drill
 # restored to an older copy, without `clearance restore verify`, writes nothing and signs nothing. The core's and the
 # witness's images are built from this checkout.
 # Not a required check: run it by hand once before each release that touches the ledger or the store. It also runs on a
-# pull request that changes the drill itself.
+# pull request that changes the drill itself or the two helpers it uses.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - tools/chart-install-test/restore-drill.sh
+      - tools/node-images.sh
+      - tools/retry.sh
       - .github/workflows/restore-drill.yaml
 permissions:
   contents: read

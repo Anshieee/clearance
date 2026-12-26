@@ -74,6 +74,8 @@ jobs:
         run: go install github.com/prometheus/prometheus/cmd/promtool@v0.316.0
       - name: render tests
         run: PATH="$PATH:$(go env GOPATH)/bin" go test -v ./internal/tools/charttest/
+      - name: the helper that pulls images into the kind node (tools/node-images.sh)
+        run: tools/node-images_test.sh
       - name: kubeconform (the schemas in tools/schemas)
         run: |
           set -euo pipefail
