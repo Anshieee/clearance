@@ -184,8 +184,9 @@ func (s *Service) UndeliveredDeployments(ctx context.Context) ([]Undelivered, er
 // RecheckApproval is the last look at an approval before it is sent (again): GitHub may not have taken it for a long time, and
 // the changes may have moved since. u is an entry of UndeliveredDeployments; the answer is what to send for it now, and false when nothing
 // is. An approval that the rule no longer gives does not stay: the entry gets a rejection, or it waits again on a change that holds, and is
-// answered when that one is decided. Each is a deploy.request record on the changes that block. An approval that now stands on other
-// changes than when it was given gets the time and the comment of now, so that its delivery is recorded on each of them.
+// answered when that one is decided. Each is a deploy.request record on the changes that block. An approval that now stands on a
+// change it did not stand on when it was given gets the time of now, so that its delivery is recorded on that one too. The comment names
+// the changes it stands on now.
 func (s *Service) RecheckApproval(ctx context.Context, u Undelivered) (Undelivered, bool, error) {
 	if s.Config.Off {
 		return u, false, nil
@@ -214,11 +215,13 @@ func (s *Service) RecheckApproval(ctx context.Context, u Undelivered) (Undeliver
 		at, word := pycompat.ISO(w.now), "waiting"
 		if deref(answer) == "approved" {
 			send = true
-			if !sameTargets(on, d.behind(c, entry)) {
-				// Another change of the commit was cleared since: it is an approval of now, on all of them.
+			u.Comment = d.comment(answer, on)
+			if missingFrom(d.behind(c, entry), on) {
+				// Another change of the commit was cleared since: it is an approval of now, on all of them. Only this way round:
+				// behind always has c, which keeps the entry, also when the commit's link has moved away from it.
 				entry.AnsweredAt = &at
 				c.Deployments[i] = entry
-				u.Deployment, u.Comment = entry, d.comment(answer, on)
+				u.Deployment = entry
 				c.UpdatedAt = PyTime{w.now}
 				w.put(c)
 			}

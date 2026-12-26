@@ -324,13 +324,11 @@ func (d deploySet) behind(c *Change, entry Deployment) []deployTarget {
 	return on
 }
 
-// sameTargets is whether a and b name the same changes, in any order.
-func sameTargets(a, b []deployTarget) bool {
-	has := func(l []deployTarget, id string) bool {
-		return slices.ContainsFunc(l, func(t deployTarget) bool { return t.ID == id })
-	}
-	return !slices.ContainsFunc(a, func(t deployTarget) bool { return !has(b, t.ID) }) &&
-		!slices.ContainsFunc(b, func(t deployTarget) bool { return !has(a, t.ID) })
+// missingFrom is whether on has a change that l lacks.
+func missingFrom(l, on []deployTarget) bool {
+	return slices.ContainsFunc(on, func(t deployTarget) bool {
+		return !slices.ContainsFunc(l, func(o deployTarget) bool { return o.ID == t.ID })
+	})
 }
 
 // result is the result text of a record about target i of n.

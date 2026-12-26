@@ -1041,6 +1041,46 @@ func TestAnApprovalSentAgainStandsOnTheChangesOfNow(t *testing.T) {
 	}
 }
 
+// The approval is kept on a linked change, and the commit's link moves to another cleared change before it is sent again. It is renewed
+// once, for the new change, and then stays as it is, although the change that keeps it is no longer one of the commit's.
+func TestAnApprovalSentAgainIsRenewedOnceWhenTheLinkMoves(t *testing.T) {
+	f := deployGate(t)
+	first := f.add(t, gate.StateCleared, map[string]any{"treeDigest": treeA})
+	f.push(t, treeA, nil)
+	if out := f.ask(t, pushed, 1); answerOf(out) != "approved" || *out.Change != first.ID {
+		t.Fatal(answerOf(out), out.Comment)
+	}
+	given := *f.get(t, first.ID).Deployments[0].AnsweredAt
+	second := f.add(t, gate.StateCleared, map[string]any{"treeDigest": treeB, "pr": json.Number("8"), "head": headN(4)})
+	if got := f.push(t, treeB, nil); got.ID != second.ID {
+		t.Fatal(got.ID)
+	}
+	recheck := func() (at, comment string) {
+		t.Helper()
+		f.clock.advance(time.Minute)
+		list, err := f.svc.UndeliveredDeployments(f.ctx)
+		if err != nil || len(list) != 1 {
+			t.Fatal(list, err)
+		}
+		u, send, err := f.svc.RecheckApproval(f.ctx, list[0])
+		if err != nil || !send || *u.Answer != "approved" {
+			t.Fatal(u, send, err)
+		}
+		if stored := *f.get(t, first.ID).Deployments[0].AnsweredAt; stored != *u.AnsweredAt {
+			t.Fatal(stored, *u.AnsweredAt)
+		}
+		return *u.AnsweredAt, u.Comment
+	}
+	at, comment := recheck()
+	if at <= given || !strings.Contains(comment, second.ID) || strings.Contains(comment, first.ID) {
+		t.Fatal(given, at, comment)
+	}
+	kept := f.get(t, first.ID).UpdatedAt
+	if again, c := recheck(); again != at || c != comment || !f.get(t, first.ID).UpdatedAt.Equal(kept.Time) {
+		t.Fatal("renewed twice", at, again, comment, c)
+	}
+}
+
 // A run waits on a change of its own commit, which is also linked to a cleared change of another commit. When that one ends, the run is
 // rejected at once, not only when its own change is decided. Every commit linked to it is judged, and no other.
 func TestAWaitingRunIsRejectedWhenALinkedChangeEnds(t *testing.T) {
