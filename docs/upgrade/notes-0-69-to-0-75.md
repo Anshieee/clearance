@@ -3,7 +3,7 @@ summary: "What the Clearance releases 0.69.1 to 0.75.0 change for an upgrader, a
 brief: >-
   One section for each change in behaviour that an upgrader has to know about, from release 0.69.1 to 0.75.0, in
   release order. Among them: from 0.75.0 every install names its product domain before it upgrades. The notes from
-  0.76.0 onward are on their own page.
+  0.76.0 onward are on two other pages.
 audience: [operate]
 depth: 3
 component: install
@@ -11,7 +11,7 @@ component: install
 
 # Upgrading: notes for 0.69.1 to 0.75.0
 
-Newer releases: [notes for each release](notes-by-release.md).
+Newer releases: [notes for 0.76.0 to 0.77.0](notes-0-76-to-0-77.md), then [notes for each release](notes-by-release.md).
 
 ## 0.69.1: the change id covers the app, environment and cluster
 

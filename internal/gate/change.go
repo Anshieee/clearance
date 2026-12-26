@@ -54,6 +54,12 @@ type Approval struct {
 	// (a registration after they approved named them), or the holding change took another tree since they approved
 	// (takeTree). It stays in the history; it is not counted and not in the token.
 	SetAside string `json:"set_aside,omitempty"`
+	// OwnChangeCheck is whether the rule against clearing one's own change could compare the person's name with the people
+	// behind the change (compareNames): compared, not-comparable or no-person. It is taken at the approval, and again for
+	// each approval that still counts (setAside) before a person clears, with the people recheckPeople finds, and when
+	// policy clears a held change, with the people of the change itself. Empty on an approval an older release recorded.
+	// Never in the token: every older verifier refuses a token with a field it does not know.
+	OwnChangeCheck string `json:"own_change_check,omitempty"`
 }
 
 // Counts is whether the approval counts: one set aside (its person is behind the change since they approved) does not.
@@ -312,19 +318,15 @@ func DeploymentAnswer(state string) *string {
 	return strp("rejected")
 }
 
-// AnswerDeployments settles the deployments waiting on c from its state; returns how many were answered now.
+// AnswerDeployments gives the deployments waiting on c their answer; returns how many were answered now.
 // answered_at is isoformat here (gate.answer_deployments), audit.iso in DeploymentRequested, as in gate.py.
-func AnswerDeployments(c *Change, now time.Time) int {
-	answer := DeploymentAnswer(c.State)
-	if answer == nil {
-		return 0
-	}
+func AnswerDeployments(c *Change, answer string, now time.Time) int {
 	n := 0
 	for i := range c.Deployments {
 		d := &c.Deployments[i]
 		if d.Answer == nil {
 			at := pycompat.Isoformat(now)
-			d.Answer, d.AnsweredAt, d.Delivered = strp(*answer), &at, false
+			d.Answer, d.AnsweredAt, d.Delivered = strp(answer), &at, false
 			n++
 		}
 	}

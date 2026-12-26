@@ -581,7 +581,7 @@ func TestWhoMayClearATier2Change(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	via := tower
-	if !reflect.DeepEqual(out.Approvals, []gate.Approval{{"user:erin", &via, "owner", "2026-09-26T12:00:00Z", "user:erin", "delegate:" + tower, "person", "", ""}}) {
+	if !reflect.DeepEqual(out.Approvals, []gate.Approval{{"user:erin", &via, "owner", "2026-09-26T12:00:00Z", "user:erin", "delegate:" + tower, "person", "", "", gate.NamesCompared}}) {
 		t.Fatal(out.Approvals)
 	}
 	recs := f.records(t, "deploy.clear")
@@ -1171,7 +1171,7 @@ func TestADenyAndAnUnregisteredDeploymentCarryAPolicyGroup(t *testing.T) {
 	if d["ref"] != "clearance.yaml@"+commit || d["version"] != "baseline-2026-10-31" || d["verdict"] != "fail" {
 		t.Fatal(d)
 	}
-	if _, err := f.svc.DeploymentRequested(f.ctx, "1", "jfillman/nothing", head, "prod", 5, ""); err != nil {
+	if _, err := f.svc.DeploymentRequested(f.ctx, "1", "jfillman/nothing", head, "prod", 5, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	reqs := f.records(t, "deploy.request")

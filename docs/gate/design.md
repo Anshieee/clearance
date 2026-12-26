@@ -86,7 +86,7 @@ the baseline's own number, not only above it.
 | **0** | Docs, tests, comments, labels and annotations without effect, anything outside a runtime path | policy, at once, when the `render` check is `ok`; else it becomes tier 2 (`checks:render`) |
 | **1** | An image bump on a trusted-registry image (a release file such as `release.yaml`, the Rollout's image) with CI green, provenance confirmed, at most 400 changed lines; ConfigMap data a Rollout does not mount as config of a tier-2 object | policy, at once, when every check holds; else it becomes tier 2 |
 | **2** | Runtime shape: replicas, resources, Rollout strategy, `values-<env>.yaml`, NetworkPolicy, HTTPRoute, environment variables, probes | **one** person from the app's owner group, not the proposer or anyone else behind the change ([source people](people.md#the-people-behind-a-change-built)) |
-| **3** | Secrets and their references (Secret, ExternalSecret, SecretStore), RBAC (Role, RoleBinding, ServiceAccount), AppProject, migrations/jobs that write data, anything in `clearance.yaml` itself | **two** people: one from the owner group, one from an outside group (named for the whole install in `vocabulary.gateOutsideGroups`; `clearance.yaml` cannot name one), neither the proposer |
+| **3** | Secrets and their references (Secret, ExternalSecret, SecretStore), RBAC (Role, RoleBinding, ServiceAccount), AppProject, migrations/jobs that write data, anything in `clearance.yaml` itself | **two** people: one from the owner group, one from an outside group (named for the whole install in `gate.outsideGroups`; `clearance.yaml` cannot name one), neither the proposer |
 
 Which registries count as trusted is deployment configuration, `CLEARANCE_TRUSTED_REGISTRIES` (prefixes ending in `/`, for example `ghcr.io/my-org/`). Unset, the product default, any registry counts and the `image:not-trusted-registry` rule never fires. With it set, a bump to any other image, the third-party images an admission policy allows included, is tier 2 and waits for one owner.
 
@@ -291,7 +291,7 @@ What exists in Clearance now; the check, the release guardrail and the screens f
   group when the check knows it, the tree digest, the changed paths and lines, each touched object with the JSON
   pointers of its changed fields and its new images, the checks' results, the repo's `clearance.yaml`). `classify()`:
   the tier as the maximum over paths and objects (`kind:Secret`, `field:secretKeyRef`, `path:clearance.yaml`,
-  `image-bump`, `image:not-trusted-registry`, `metadata-only`, `release-stamp`, `non-runtime`, `lines>400`, `checks:ci,render`,
+  `image-bump`, `image:not-trusted-registry`, `metadata-only`, `release-stamp`, `non-runtime`, `lines>400`, `fields>=400`, `paths>=4000`, `checks:ci,render`,
   `provenance:agent`), then the decision: tiers 0 and 1 clear by policy, 2 and 3 hold for a `Requirement`
   (owner-group people, outside-group people), an unknown proposer is denied (`DG-PROVENANCE`; held at tier 3 when the
   verifier's reason is `unvouched-commits`, [Unvouched commits](people.md#unvouched-commits-built)). `Change`: the record,

@@ -14,6 +14,9 @@ component: install
 
 ## Chart value renames
 
+0.79.0 renames more settings. The old names still work; [the upgrade note](notes-by-release.md#setting-names) has the whole
+list. The renames below are older.
+
 The group directory's settings have neutral names (0.72.0, [directory.md](../directory.md#deprecated-names)): `backstage.url`,
 `backstage.tokenAudience` and `backstage.tokenExpirationSeconds` are now `directory.backstage.url`, `directory.backstage.tokenAudience` and `directory.backstage.tokenExpirationSeconds`, and the core's and the api's
 `BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` are now `CLEARANCE_DIRECTORY_URL` and `CLEARANCE_DIRECTORY_TOKEN_FILE`. The old names
@@ -99,6 +102,11 @@ cluster, environment and application, the change last applied there. It changes 
 After each start the core fills missing rows in the background, in batches, from the changes and the chain's `deploy.outcome`
 records. A core of the release before runs on the new schema (it never uses the table), so rolling back works; on it running
 versions lapse after 7 days again, and the next start of this release gives them their token back.
+
+Migration 11 (`commit-changes`, release 0.79.0) is an expand migration: two new tables, `clearance_commit_changes` (the change that
+answered a commit registered with an already cleared tree or an already registered plan) and `clearance_deployment_requests` (which change keeps a GitHub
+deployment's entry). It changes no existing table, so it waits for no lock on one. A core of the release before ignores both, so
+rolling back works; read [the note on 0.79.0](notes-by-release.md#deployment-waits-for-every-change) first.
 
 `clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
