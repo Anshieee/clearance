@@ -123,6 +123,45 @@ func commitChanges(ctx context.Context, q querier, opt Options, repo, head strin
 	return out, nil
 }
 
+func (r *Reader) HoldingLinkedTo(ctx context.Context, changeID string) ([]store.CommitEnv, error) {
+	return holdingLinkedTo(ctx, r.pool, r.opt, changeID)
+}
+
+func (t *tx) HoldingLinkedTo(ctx context.Context, changeID string) ([]store.CommitEnv, error) {
+	ctx = t.ctx // detached and bounded: see Store.Atomic
+	q, done, err := t.q()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return holdingLinkedTo(ctx, q, t.s.opt, changeID)
+}
+
+// holdingLinkedTo reads the links by clearance_commit_changes_change (MapIndexes).
+func holdingLinkedTo(ctx context.Context, q querier, opt Options, changeID string) ([]store.CommitEnv, error) {
+	out := []store.CommitEnv{}
+	if opt.commitChangesOff {
+		return out, nil
+	}
+	ctx, cancel := deadline(ctx, opt)
+	defer cancel()
+	rows, err := q.Query(ctx, "SELECT DISTINCT l.repo COLLATE \"C\", l.head COLLATE \"C\", l.env COLLATE \"C\" FROM clearance_commit_changes l "+
+		"JOIN clearance_changes c ON c.repo = l.repo AND c.head = l.head AND c.env = l.env AND c.state = 'holding' "+
+		"WHERE l.change_id = $1 ORDER BY 1, 2, 3", changeID)
+	if err != nil {
+		return nil, fmt.Errorf("pg: %w", err)
+	}
+	out, err = pgx.AppendRows(out, rows, func(row pgx.CollectableRow) (store.CommitEnv, error) {
+		var k store.CommitEnv
+		err := row.Scan(&k.Repo, &k.Head, &k.Env)
+		return k, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pg: %w", err)
+	}
+	return out, nil
+}
+
 func (r *Reader) DeploymentRequests(ctx context.Context, repo string, runID int64, environment string) ([]store.DeploymentRequest, error) {
 	return deploymentRequests(ctx, r.pool, r.opt, repo, runID, environment)
 }
