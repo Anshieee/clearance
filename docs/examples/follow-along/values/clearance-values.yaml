@@ -3,8 +3,9 @@ productDomain: clearancehq.dev
 
 database:
   existingSecret: clearance-db           # made by hand in step 3
-signing:
-  existingSecret: clearance-signing-key  # made by hand in step 3: it signs the token of each cleared change
+token:
+  signingKey:
+    existingSecret: clearance-signing-key  # made by hand in step 3: it signs the token of each cleared change
 
 # Who may register changes: Argo CD's repo-server, where the plugin runs.
 verifiers: ["argocd/argocd-repo-server"]
