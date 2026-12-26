@@ -228,6 +228,9 @@ func TestTheGateModeRule(t *testing.T) {
 		{"alerts with a heartbeat above the default threshold", append(geOn, "--set", "alerts.enabled=true", "--set", "statusHeartbeat=20m"), false, "greater than statusHeartbeat"},
 		{"alerts with a 20m heartbeat and a 30m threshold", append(geOn, "--set", "alerts.enabled=true", "--set", "statusHeartbeat=20m", "--set", "alerts.checkedAtStaleAfter=30m"), true, ""},
 		{"a cache age a quiet watch can outlast", append(geOn, "--set", "grantExpiry.maxCacheAge=5m"), false, "maxCacheAge must be above 330s"},
+		{"a cache age with a leading zero is read as a decimal (#782)", append(geOn, "--set", "grantExpiry.maxCacheAge=010m"), true, ""},
+		{"a cache age that is too long to read", append(geOn, "--set", "grantExpiry.maxCacheAge=12345678901234567890m"), false, "one unit"},
+		{"a heartbeat with a leading zero is read as a decimal (#782)", append(geOn, "--set", "alerts.enabled=true", "--set", "statusHeartbeat=010m", "--set", "alerts.checkedAtStaleAfter=9m"), false, "greater than statusHeartbeat"},
 		{"HA with one replica", []string{"--set", "ha.enabled=true", "--set", "ha.replicas=1"}, false, "ha.replicas of 2 or more"},
 	}
 	for _, c := range cases {

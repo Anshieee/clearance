@@ -364,13 +364,13 @@ spec:
             {{- end }}
             {{- if not (eq (toString .burst) "" "<nil>") }}
             - name: CLEARANCE_RECORDS_BURST
-              value: {{ .burst | int64 | toString | quote }}
+              value: {{ include "clearance.count" (dict "v" .burst "name" "core.recordsRateLimit.burst" "min" 1 "max" 10000000) | quote }}
             {{- end }}
             {{- end }}
             {{- with .Values.core.recordsInflight }}
             {{- if not (eq (toString .max) "" "<nil>") }}
             - name: CLEARANCE_RECORDS_INFLIGHT
-              value: {{ .max | int64 | toString | quote }}
+              value: {{ include "clearance.count" (dict "v" .max "name" "core.recordsInflight.max" "min" 0 "max" 100000) | quote }}
             {{- end }}
             {{- with .wait }}
             - name: CLEARANCE_RECORDS_INFLIGHT_WAIT
