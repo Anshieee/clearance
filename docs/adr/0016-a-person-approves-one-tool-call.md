@@ -56,9 +56,11 @@ Considered:
 4. **An approval is for one call.** The request is bound to a digest over the provider, the principal, the agent, the task
    where there is one, the tool, the digest of the arguments, and the approval rule. Any change to these is a new request.
    The same call sent again while it waits gets the same number.
-5. **An approval needs the whole arguments.** A call whose arguments came only in part, or are not a JSON object, is refused
-   and makes no request, whatever the tool. The digest would cover only what arrived, and one approval could then fit
-   another call.
+5. **An approval needs the whole arguments.** While a loaded bundle has approval rules, a call whose arguments came only in
+   part, or are not a JSON object, is refused and makes no request, whatever the tool. An approval rule can read the
+   arguments, so a cut call could slip past the very rule that asks for a person; and one approval could later fit another
+   call. This is what 0009 already does for a bundle whose other rules read the arguments. With no approval rules loaded,
+   nothing changes.
 6. **A person decides in the core,** with their own sign-in or through a configured delegate, as for a change. The approver
    is in the `owner` group of the agent's definition; an agent with no owner, or an empty group, gets a refusal and no
    request. Automation cannot approve, and an admin outside the group cannot either. One approver is enough; a second one can
@@ -76,7 +78,8 @@ Considered:
     60 and 10 minutes unless it says otherwise, a day at most. After a deny the same call is refused, without a new request,
     until the waiting time has passed.
 11. **The core writes the evidence.** The request, the answer, the expiry and the use are records of the core's own. One that
-    cannot be written did not happen, and the call is refused. `clearance verify` checks offline that they belong together.
+    cannot be written did not happen, and the call is refused. The end of an approval is its time, not the record of it: a
+    lapsed approval is never used, also when its expiry could not be written. `clearance verify` checks offline that they belong together.
 
 To be carried out by: `schemas/policy.schema.json` and `internal/decide` (the rule), `internal/server` (the answer and the
 routes), the store (the requests), `schemas/evidence.schema.json`, `contract/`, `extauthz/` (the number
