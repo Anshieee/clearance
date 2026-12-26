@@ -26,6 +26,11 @@ on:
       - ".github/workflows/upgrade.yaml"
   workflow_call:
   workflow_dispatch:
+    inputs:
+      from:
+        description: "The release tag to start from, such as v0.76.1. Empty: the two that every other run tests."
+        type: string
+        default: ""
 permissions:
   contents: read
 env:
@@ -50,6 +55,8 @@ jobs:
       - name: test the plan script
         run: tools/upgrade-test/plan_test.sh
       - id: tags
+        env:
+          FROM: ${{ inputs.from }} # empty except in a run by hand
         run: |
           set -euo pipefail
           matrix="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --no-contains HEAD | tools/upgrade-test/plan.sh)"
