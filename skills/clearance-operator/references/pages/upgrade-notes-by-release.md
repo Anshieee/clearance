@@ -419,6 +419,11 @@ where it would have been `met` or `met-with-exceptions`
 ([which ones](https://docs.clearancehq.dev/packet.md#reports-that-are-not-counted)), and an empty exceptions list is not called clean. The AWS detector does not take a report for another's cluster as the explanation of a state write. `clearance verify` of
 an older release accepts such a packet and does not mention the list.
 
+**An assurance statement does not show these reports.** Such a report is in no count of exceptions and in no blind window of a
+[statement](https://docs.clearancehq.dev/statement.md). Look at `reports_not_counted` in the packet before you cut one: with a report listed, a statement that says
+0 exceptions does not mean that none was reported. So give the agent its `protection` entry **before** the upgrade: a record written without
+it stays as it is, also after you add the entry.
+
 **A packet that you make again for an old period can differ from the earlier one.** Before 0.80.0 a packet let a `deploy.outcome` set the
 row of the change it named, also when the core had recorded it as not attached because the change has another destination, is not known, has a malformed id or is a
 Terraform plan. Now that row stays as it was, the outcome has a row of its own (`seq-<n>`), and the report is in `reports_not_counted`. The
