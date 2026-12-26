@@ -368,6 +368,9 @@ those are. The clients ignore a response field they do not know, so an additive 
 Strict response decoding (`Options.StrictResponses` in Go, `strict_responses=True` in Python) refuses unknown fields
 again, for callers that want that.
 
+CI tries this with the last two releases on every pull request and before each release: their Go client and their
+published Python wheel read answers that follow the current contract, with every optional field present.
+
 A client newer than its core is not covered. Its models may require a response field the older core does not send
 (the Python client refuses a change view without `task_id`, which older cores lack, in either mode), and a request
 option it offers may be refused by a core that predates it (`publish_definitions(bundled=...)`). Upgrade the core
