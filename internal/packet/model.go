@@ -431,7 +431,7 @@ func (f FilteredRule) Line() string {
 type Exceptions struct {
 	Count int `json:"count"`
 	// Clean is the one sentence the packet may print for an empty list: set only when the window's feeds were
-	// verified healthy and no row exists. Otherwise Unverified says why the empty list is not a clean one.
+	// verified healthy, no row exists and no exception or outage is in NotCounted without a row. Otherwise Unverified says why the empty list is not a clean one.
 	Clean      string      `json:"clean_statement"`
 	Unverified string      `json:"not_clean_reason,omitempty"`
 	Rows       []Exception `json:"rows"`

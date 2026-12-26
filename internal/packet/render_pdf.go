@@ -230,7 +230,7 @@ func PDF(pk *Packet) []byte {
 
 	if len(pk.NotCounted) > 0 {
 		d.h1("Reports not counted")
-		d.para(fmt.Sprintf("%d deployment report(s) do not count for the change they name: the sender may not report for the cluster, or the change has another destination. They are records of this packet, and the change they name does not reflect them. One of another destination is also above, for its own destination. The reason is in reports_not_counted of packet.json.", len(pk.NotCounted)))
+		d.para(fmt.Sprintf("%d deployment report(s) do not count, or not for the change they name: the sender may not report for the cluster, or the change has another destination, is not known or takes no such report. They are records of this packet, and no change they name reflects them. One that is only not about its change is also above, for its own destination. Of the others, an assertion that one of them concerns is not reported as met. The reasons are in reports_not_counted, and in the assertions' notes, in packet.json.", len(pk.NotCounted)))
 		rows = nil
 		for _, n := range pk.NotCounted {
 			rows = append(rows, []string{fmt.Sprint(n.Seq), n.TS, n.Kind, orDash(n.Principal), orDash(strings.Trim(n.App+" "+n.Env+" "+n.Cluster, " ")), orDash(n.Change)})

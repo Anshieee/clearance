@@ -346,7 +346,7 @@ func TestAReportThatDoesNotCountTakesTheGoodStatusOfItsAssertions(t *testing.T) 
 						t.Errorf("%s, %s: %s was %+v and is %+v, want %s", c.name, why, e, b, a, want)
 					}
 					if len(a.Seqs) != len(b.Seqs)+1 || a.Seqs[len(a.Seqs)-1] != pk.NotCounted[0].Seq || !strings.HasPrefix(a.Note, b.Note+" 1 ") ||
-						!strings.Contains(a.Note, "reports_not_counted") {
+						!strings.Contains(a.Note, "reports_not_counted") || strings.HasSuffix(a.Note, "so this assertion is not reported as met.") != (a.Status != b.Status) {
 						t.Errorf("%s, %s: %s does not point at the report: %+v", c.name, why, e, a)
 					}
 				}

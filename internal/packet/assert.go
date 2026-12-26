@@ -53,9 +53,12 @@ func withLeftOut(a Assertion, evaluator string, reports []NotCounted) Assertion 
 	if count == 0 {
 		return a
 	}
-	a.Note += fmt.Sprintf(" %d %s in the window are not used here: the sender may not report for that cluster, or the record gives a reason this release does not know. They are listed in reports_not_counted. They may be %s, so this assertion is not reported as met.", count, l.kind, l.what)
+	a.Note += fmt.Sprintf(" %d %s in the window are not used here: the sender may not report for that cluster, or the record gives a reason this release does not know. They are listed in reports_not_counted. They may be %s", count, l.kind, l.what)
 	if a.Status == "met" || a.Status == "met-with-exceptions" {
 		a.Status = "not-evidenced"
+		a.Note += ", so this assertion is not reported as met."
+	} else {
+		a.Note += ", and this assertion does not take them into account."
 	}
 	return a
 }
