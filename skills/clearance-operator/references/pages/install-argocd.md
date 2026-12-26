@@ -37,8 +37,8 @@ files name Argo CD's namespace as `argocd`; change it if yours differs.
 
 ## 1. What must exist first
 
-- **Kubernetes** 1.27 or newer, and **Argo CD**. CI installs this folder on Argo CD v3.6.7. Use 3.4.19,
-  3.5.13, 3.6.7 or newer: they fix two critical faults of Argo CD
+- **Kubernetes** 1.27 or newer, and **Argo CD**. CI installs this folder on Argo CD v3.6.7. Use at least
+  the patch 3.4.19 on 3.4, 3.5.13 on 3.5, or 3.6.7 on 3.6: they fix two critical faults of Argo CD
   ([GHSA-43vj-mr2c-f2gw](https://github.com/argoproj/argo-cd/security/advisories/GHSA-43vj-mr2c-f2gw),
   [GHSA-32j2-vqvw-hj3m](https://github.com/argoproj/argo-cd/security/advisories/GHSA-32j2-vqvw-hj3m)). The plugin has
   [its own range](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#prerequisites). Argo CD needs read access to your Git repository, and

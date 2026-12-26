@@ -134,7 +134,7 @@ kubectl --context "$CTX" -n default get endpointslices -l kubernetes.io/service-
 ```
 
 See: Kubernetes 1.27 or newer; an Argo CD that supports several sources per Application (the install is tested with
-v3.6.7; use 3.4.19, 3.5.13, 3.6.7 or newer, which fix two critical faults of Argo CD:
+v3.6.7; use at least the patch 3.4.19 on 3.4, 3.5.13 on 3.5, or 3.6.7 on 3.6, which fix two critical faults of Argo CD:
 https://github.com/argoproj/argo-cd/security/advisories/GHSA-43vj-mr2c-f2gw and
 https://github.com/argoproj/argo-cd/security/advisories/GHSA-32j2-vqvw-hj3m); both CRDs; one storage class marked `(default)`; at least one DNS pod; the service account; the three namespaces;
 API server addresses inside `172.16.0.0/12` on port `6443`.
