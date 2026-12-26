@@ -326,10 +326,15 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install pyyaml
-      - run: go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2
       - run: |
           set -euo pipefail
-          assets="$($(go env GOPATH)/bin/setup-envtest use 1.36.2 -p path)"
+          . tools/retry.sh
+          retry go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2
+      - run: |
+          set -euo pipefail
+          # The download of kube-apiserver and etcd, tried again on a transient error; the steps below use the same copy.
+          . tools/retry.sh
+          assets="$(retry "$(go env GOPATH)/bin/setup-envtest" use 1.36.2 -p path)"
           test -n "$assets"
           test -x "$assets/kube-apiserver"
           KUBEBUILDER_ASSETS="$assets" python3 providers/argocd/crd/test_admission.py

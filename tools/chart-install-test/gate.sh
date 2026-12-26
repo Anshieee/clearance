@@ -25,6 +25,8 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tools/node-images.sh
+. "$here/../../tools/node-images.sh"
 ns=clearance
 app=app-a
 controller=argocd:argocd-application-controller
@@ -85,7 +87,7 @@ printf '{"_type": "https://in-toto.io/Statement/v1", "subject": [{"name": "pack.
 kubectl -n "$ns" create configmap clearance-test-packs --from-file="$packs/pack.json" \
   --from-file="$packs/pack.json.sigstore.json" --from-file="$packs/cosign.pub" >/dev/null
 rm -rf "$packs"
-kubectl -n "$ns" apply -f "$here/postgres.yaml"
+node_manifest "$here/postgres.yaml" | kubectl -n "$ns" apply -f -
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
 helm install clearance "$CHART" -n "$ns" -f "$values" -f "$here/gate-core-values.yaml" \

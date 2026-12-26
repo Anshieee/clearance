@@ -30,6 +30,7 @@ on:
       - tools/image-licenses.sh
       - .github/workflows/release.yaml
       - .github/workflows/image-licenses.yaml
+  workflow_dispatch: # by hand, for a commit that changed none of these files or after a registry refused a download
 permissions:
   contents: read
 jobs:
