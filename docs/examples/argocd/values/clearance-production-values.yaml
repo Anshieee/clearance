@@ -25,14 +25,15 @@ directory:
   apps:
     web: {owner: team-web}
 # A tier 3 change also needs a person from one of these groups: group:default/<the name in the directory above>.
-vocabulary:
-  gateOutsideGroups: ["group:default/reviewers"]
+gate:
+  outsideGroups: ["group:default/reviewers"]
   # One entry for each person: the sign-in name and the Git login.
   approverAliases: ["alice@example.com=alice", "bob@example.com=bob", "carol@example.com=carol"]
 
 # The key that signs the token of each cleared change.
-signing:
-  existingSecret: clearance-signing-key
+token:
+  signingKey:
+    existingSecret: clearance-signing-key
 
 # A signed log of the evidence chain, confirmed by a witness that runs somewhere else.
 ledger:

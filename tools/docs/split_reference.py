@@ -142,7 +142,7 @@ UPGRADE = [
         "## Restoring from a backup"]),
     ("notes-0-69-to-0-75", "Upgrading: notes for 0.69.1 to 0.75.0", [
         "## 0.69.1: the change id covers the app, environment and cluster"]),
-    ("notes-by-release", "Upgrading: notes for each release", [
+    ("notes-0-76-to-0-77", "Upgrading: notes for 0.76.0 to 0.77.0", [
         "## 0.76.0: the gate's remaining keys follow the migration step",
         "## 0.77.0: `core.correlation.businessKey` needs an HMAC key"]),
 ]
@@ -448,7 +448,9 @@ def moved_anchor_table(name):
         for _, _, text, slug in anchors_of(front_matter_split((DOCS / (new + ".md")).read_text())[1]):
             there.setdefault(text, "%s/#%s" % (new, slug))
     table = {}
-    for _, _, text, slug in anchors_of(front_matter_split("\n".join(old_lines_of(name)))[1]):
+    for n, (_, _, text, slug) in enumerate(anchors_of(front_matter_split("\n".join(old_lines_of(name)))[1])):
+        if n == 0:
+            continue  # the page's own title: when it changes, an old link to it still opens the top of the page
         if here.get(slug) != text:
             if text not in there:
                 sys.exit("%s.md: the heading %r is on neither the page nor its new pages" % (name, text))
