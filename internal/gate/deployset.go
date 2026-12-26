@@ -324,6 +324,15 @@ func (d deploySet) behind(c *Change, entry Deployment) []deployTarget {
 	return on
 }
 
+// sameTargets is whether a and b name the same changes, in any order.
+func sameTargets(a, b []deployTarget) bool {
+	has := func(l []deployTarget, id string) bool {
+		return slices.ContainsFunc(l, func(t deployTarget) bool { return t.ID == id })
+	}
+	return !slices.ContainsFunc(a, func(t deployTarget) bool { return !has(b, t.ID) }) &&
+		!slices.ContainsFunc(b, func(t deployTarget) bool { return !has(a, t.ID) })
+}
+
 // result is the result text of a record about target i of n.
 func (d deploySet) result(runID int64, environment, word string, t deployTarget, i, n int) string {
 	s := fmt.Sprintf("deployment run %d to %s: %s", runID, environment, word)
@@ -492,14 +501,36 @@ type deployKey struct{ repo, head, env string }
 // settle notes that c moved: what waits on its commit is judged at the end of the transaction (answerDeployments), when every
 // change is as it will be stored.
 func (w *writer) settle(c *Change) {
-	if k := (deployKey{c.Repo, c.Head, c.Env}); !slices.Contains(w.settled, k) {
+	w.settleCommit(deployKey{c.Repo, c.Head, c.Env})
+	// What c cleared or still holds rejects no commit that is linked to it: a deployment never waits on a linked change.
+	if c.State != StateCleared && c.State != StateHolding && !slices.Contains(w.ended, c.ID) {
+		w.ended = append(w.ended, c.ID)
+	}
+}
+
+func (w *writer) settleCommit(k deployKey) {
+	if !slices.Contains(w.settled, k) {
 		w.settled = append(w.settled, k)
 	}
 }
 
-// answerDeployments answers the deployments that wait on the commits of the changes that moved, each from every change of its
-// commit. A waiting entry is always on a change of the commit itself: a linked change never makes a deployment wait.
+// answerDeployments answers the deployments that wait on the commits of the changes that moved, and on the commits linked to one
+// that ended, each from every change of its commit. A waiting entry is always on a change of the commit itself: a linked change
+// never makes a deployment wait.
 func (w *writer) answerDeployments() {
+	for _, id := range w.ended {
+		if w.err != nil {
+			return
+		}
+		linked, err := w.tx.HoldingLinkedTo(w.ctx, id)
+		if err != nil {
+			w.err = err
+			return
+		}
+		for _, k := range linked {
+			w.settleCommit(deployKey{k.Repo, k.Head, k.Env})
+		}
+	}
 	for _, k := range w.settled {
 		if w.err != nil {
 			return
@@ -555,7 +586,11 @@ func (w *writer) linkCommit(req ChangeRequest, c *Change) error {
 			return nil
 		}
 	}
-	return w.tx.PutCommitChange(w.ctx, link)
+	if err := w.tx.PutCommitChange(w.ctx, link); err != nil {
+		return err
+	}
+	w.settleCommit(deployKey{link.Repo, link.Head, link.Env}) // a run of the commit may wait already
+	return nil
 }
 
 // linkMoves: a later registration may move a commit's link from old to c, for the same target. From a live, cleared change the link
