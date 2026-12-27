@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/core"
 	"github.com/jfillman/clearance/internal/hcprun"
@@ -187,7 +188,8 @@ func requireSizedRoutes(code int) int {
 func TestALargeRecordIsStoredWithOneWarning(t *testing.T) {
 	cfg := config(t, "")
 	cfg.EvidenceWarn = store.SizeWatch{RecordBytes: 100}
-	f, log := loggedFixture(t, cfg)
+	at := time.Now() // one hour of the clock for both records: a new hour would allow a second line
+	f, log := loggedFixtureAt(t, cfg, func() time.Time { return at })
 	for range 2 {
 		f.evaluate(prOpenAllowed, func(m map[string]any) {
 			ctx := m["context"].(map[string]any)

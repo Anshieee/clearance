@@ -164,7 +164,7 @@ or free text).
 | `clearance_record_size_bytes` | histogram | `sender`: `caller` (somebody signed in), `no_sign_in` (a request from outside without a sign-in: a packet read by credential, an acceptance receipt, the GitHub webhook, the HCP Terraform run task) or `core` (the core itself) | The size of each record appended to the core's own chain, as stored. Counted once its transaction commits. |
 | `clearance_sender_hour_size_bytes` | histogram | | The size of all records of one signed-in caller in one hour of the clock: one value for each caller and hour, added when the hour has ended. A restart loses the hour that is running. |
 | `clearance_sender_hour_untracked_total` | counter | | Records that `clearance_sender_hour_size_bytes` leaves out, because more than 4,096 callers wrote in that hour. |
-| `clearance_change_size_bytes` | histogram | | The size of a change's own row (its description and its serving objects), each time it is stored. |
+| `clearance_change_size_bytes` | histogram | | The size of a change's own stored record (all its fields as JSON, with its description and its serving objects), each time it is stored. |
 | `clearance_ledger_state` | gauge | `state`: `current`, `checkpointing`, `witness-unavailable`, `witness-rejected`, `stalled` | The [evidence ledger](ledger.md#the-evidence-ledger-c-3)'s state, as in `/readyz`: 1 for the current state, 0 for the other four; all five are always written. |
 | `clearance_ledger_pending_records` | gauge | | Chain records not yet under a witnessed checkpoint (`chain - witnessed` in `/readyz`). |
 | `clearance_ledger_last_witnessed_timestamp_seconds` | gauge | | When the last witnessed checkpoint was stored, Unix seconds. Read from the store at start, so it survives a restart; 0 when there is none. |
@@ -195,6 +195,11 @@ line for one large record there is no second line when the same sender passes th
 
 An hour is an hour of the clock. A sender that writes across the change of the hour can write just under twice the size within
 60 minutes without a line.
+
+Two limits keep the memory and the log small when very many callers write in one hour. Only the first 4,096 callers of an hour
+have a sum, so a later one gets no line for its hour's size, only for one large record. And the core writes at most 4,096 of these
+lines an hour for signed-in callers, all kinds together. `clearance_sender_hour_untracked_total` rises when the first limit is
+reached.
 
 - A sender is whoever signed in to the core. A delegate such as the Slack app signs in as itself, so everybody who uses it
   counts as one sender.
