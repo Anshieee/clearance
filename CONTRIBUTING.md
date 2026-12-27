@@ -98,3 +98,10 @@ A workflow or composite action uses a third-party action as `owner/repo@<full co
 tag, because a tag can be moved to other code. The `actions-pinned` check enforces it
 (`tools/pinned-actions/check.sh`). Resolve a tag with `gh api repos/<owner>/<repo>/commits/<tag> -q .sha`.
 Dependabot keeps the SHAs and their version comments current.
+
+## Events that may start a workflow
+
+The repository's Actions policy (Settings, Actions) allows workflows to start on `pull_request`, `pull_request_target`,
+`push`, `schedule`, `workflow_call` and `workflow_dispatch` only. A run for any other event, such as `workflow_run`, ends
+with `startup_failure`. `go test ./internal/release/` fails for a workflow that uses another event. Its list is a copy:
+when a maintainer changes the policy, change the list in `internal/release/workflow_events_test.go` too.
