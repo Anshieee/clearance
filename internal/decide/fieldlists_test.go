@@ -2,10 +2,12 @@ package decide_test
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/decide"
+	"github.com/jfillman/clearance/internal/decide/decidetest"
 )
 
 type sent map[string]any
@@ -153,5 +155,72 @@ func TestFieldListsStayBounded(t *testing.T) {
 		if r.Decision || r.Context.Rule != "R000" {
 			t.Errorf("%s: allowed %v by %q", name, r.Decision, r.Context.Rule)
 		}
+	}
+}
+
+// aliased is a short YAML document that stands for more than 10,000 values: a list of ten, and lists of ten aliases of it.
+const aliased = "a: &a [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]\n" +
+	"b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\n" +
+	"c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\n" +
+	"d: [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]\n"
+
+// The documents of one text share one bound: each may be small enough and all of them together too large.
+func TestFieldListsBoundAllDocumentsOfAText(t *testing.T) {
+	e := engine(t)
+	many := strings.Repeat("---\n"+aliased, 40)
+	for _, name := range []string{"values.yaml", "values.txt"} {
+		for field, f := range map[string]sent{
+			"before":  {"path": name, "before": many, "content": "a: 1"},
+			"content": {"path": name, "before": "", "content": many},
+		} {
+			if r := fieldListCall(t, e, host, nil, f); r.Decision || r.Context.Rule != "R000" {
+				t.Errorf("%s, %s: allowed %v by %q", name, field, r.Decision, r.Context.Rule)
+			}
+		}
+	}
+	few := strings.Repeat("---\n"+aliased, 3)
+	if r := fieldListCall(t, e, host, nil, values(few, few+"---\nx: 1\n")); !r.Decision {
+		t.Errorf("a few documents: refused by %q (%s)", r.Context.Rule, r.Context.Message)
+	}
+}
+
+// The corpus' calls that a field list refuses carry the count that this engine makes of their files.
+func TestCorpusFieldViolations(t *testing.T) {
+	data, err := os.ReadFile("../../testdata/golden/corpus.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := decide.New(decide.Options{Environments: decidetest.Environments()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	engines := map[string]*decide.Engine{"": core, "sample": decidetest.Engine(t)}
+	n := 0
+	for i, l := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var rec struct {
+			Kind       string
+			Packs      []string
+			Python     struct{ Rule string }
+			Request    json.RawMessage
+			Activation struct {
+				Ctx struct {
+					FieldViolations int `json:"field_violations"`
+				}
+			}
+		}
+		if !strings.Contains(l, `"R020"`) {
+			continue
+		}
+		if err := json.Unmarshal([]byte(l), &rec); err != nil || rec.Kind != "tool.call" || rec.Python.Rule != "R020" {
+			continue
+		}
+		n++
+		got, err := engines[strings.Join(rec.Packs, ",")].FieldViolations(mustDecode(t, string(rec.Request)))
+		if want := rec.Activation.Ctx.FieldViolations; err != nil || got != want {
+			t.Errorf("corpus line %d: field_violations %d, the engine counts %d (%v)", i+1, want, got, err)
+		}
+	}
+	if n == 0 {
+		t.Error("no corpus line is refused by a field list")
 	}
 }

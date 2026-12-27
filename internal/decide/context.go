@@ -278,7 +278,7 @@ func documents(f *pycompat.Map, field string) (docs []any, ok bool, err error) {
 	if !ok {
 		return nil, false, nil
 	}
-	docs, err = pyyaml.SafeLoadAll(text, 0)
+	docs, err = pyyaml.SafeLoadStream(text)
 	var ye *pyyaml.Error
 	if errors.As(err, &ye) {
 		return nil, false, nil
