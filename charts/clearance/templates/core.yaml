@@ -526,6 +526,10 @@ spec:
             - name: CLEARANCE_SYNC_REFUSAL_INTERVAL
               value: {{ . | quote }}
             {{- end }}
+            {{- with .registrars }}
+            - name: CLEARANCE_SYNC_REGISTRARS
+              value: {{ include "clearance.csv" . | quote }}
+            {{- end }}
             {{- if .witness.keys }}
             - name: CLEARANCE_SYNC_WITNESS_KEYS_FILE
               value: /etc/clearance/sync-witness/keys
