@@ -143,9 +143,10 @@ networkPolicy:
 
 ### On Cilium
 
-Cilium does not match an address with a node or a pod of the cluster, unless its agent runs with `policy-cidr-match-mode`
-([Cilium's documentation](https://docs.cilium.io/en/stable/security/policy/language/#selecting-nodes-with-cidr-ipblock)). So with
-`networkPolicy.enabled` in these charts:
+By default, Cilium matches an address with neither a node nor a pod of the cluster. Its agent's setting `policy-cidr-match-mode`
+changes that: `nodes` for nodes and, only in releases after 1.19, `pods` for pods
+([Cilium's documentation](https://docs.cilium.io/en/stable/security/policy/layer3/#cidr-select-nodes)). So with
+`networkPolicy.enabled` in these charts, and without that setting:
 
 - For a core in the cluster use `clearancePeers`, not `clearanceCIDRs`.
 - For an API server that runs on the cluster's nodes, `apiServerCIDRs` and `controlPlaneCIDRs` have no effect, but must not be empty.
@@ -160,6 +161,7 @@ Cilium does not match an address with a node or a pod of the cluster, unless its
     endpointSelector: {matchLabels: {app.kubernetes.io/name: clearance-argocd-agent}}
     egress:
       - toEntities: [kube-apiserver]
+        toPorts: [{ports: [{port: "443", protocol: TCP}, {port: "6443", protocol: TCP}]}]
   ```
 
   For `clearance-observe-k8s`, select its pods and add the way in for the audit events:
