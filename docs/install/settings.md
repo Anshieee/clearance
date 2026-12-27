@@ -67,8 +67,23 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 For `oidc.jwksURL`, copy `jwks_uri` from `<issuer>/.well-known/openid-configuration`. Clearance does not look it up: when it is
 empty, it tries `<issuer>/keys`, which many providers do not have.
 
-If the identity provider is outside the cluster, open the way to it in `networkPolicy.extraEgress`. If
-people are outside the cluster, they also need [a route](#your-platform) to the core.
+The core and the API fetch the provider's keys from that address, so with `networkPolicy.enabled` they must be able to reach it.
+**A provider that runs in the same cluster needs a rule of its own** in `networkPolicy.extraEgress`. Without it nobody can sign in:
+the core refuses every person's token. Use the port of the provider's pod, not of its Service:
+
+```yaml
+networkPolicy:
+  extraEgress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: sign-in}}   # the provider's namespace
+      ports: [{protocol: TCP, port: 5556}]                                           # the port its pod listens on
+```
+
+A provider outside the cluster on port 443 works without a rule only while `networkPolicy.kubeAPIServer.cidrs` still allows every
+address. When you narrow that setting, or when the provider has another port, add its address here too. The web UI and Slack
+have their own settings: `networkPolicy.web.idp.to` with `.ports`, and `networkPolicy.slack.extraEgress`.
+
+If people are outside the cluster, they also need [a route](#your-platform) to the core.
 
 ### Names that match
 
