@@ -526,6 +526,7 @@ func healthOf(v any) string {
 
 func (b *builder) changesSection() section {
 	byChange := map[string]*Change{}
+	cleared := map[string]bool{} // by change key: its subject is that of the clear that ended its wait
 	var order []*Change
 	add := func(r Record) {
 		tool := str(r, "tool")
@@ -556,8 +557,15 @@ func (b *builder) changesSection() section {
 		}
 		c.Seqs = append(c.Seqs, seqOf(r))
 		b.noteValues(key, r)
-		if c.Subject == nil {
-			c.Subject = subjectOf(r)
+		if s := subjectOf(r); s != nil {
+			// A waiting change can take another tree, so its first record is not what was cleared. The clear that ended the
+			// wait names that; before it, the newest record of the gate does. What a provider reports replaces neither.
+			ended := tool == "deploy.clear" && str(obj(r, "change"), "state") != gate.StateHolding
+			core := str(obj(r, "provider"), "name") == evidence.CoreProviderName
+			if c.Subject == nil || core && (ended || !cleared[key]) {
+				c.Subject = s
+			}
+			cleared[key] = cleared[key] || core && ended
 		}
 		if t := i64p(obj(r, "change")["tier"]); t != nil {
 			c.Tier = t
@@ -609,9 +617,6 @@ func (b *builder) changesSection() section {
 				c.State = "rolled-back"
 			case o.Applied != nil && *o.Applied:
 				c.State = "applied"
-			}
-			if c.Subject == nil {
-				c.Subject = subjectOf(r)
 			}
 		case "deploy.attestation":
 			at := obj(r, "attestation")
