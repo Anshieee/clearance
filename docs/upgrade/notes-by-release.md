@@ -20,7 +20,9 @@ This is for an install of `clearance-argocd-agent`, `clearance-observe-k8s` or `
 the policy did less than its name says. From 0.81.0 the chart does not render, and the message names the list.
 
 - **Before you upgrade**, set the lists: [what each one is for, and how to find the addresses](../install/values-workloads.md#the-other-charts-egress-to-the-core).
-  `[0.0.0.0/0]` keeps what you have now.
+  `[0.0.0.0/0]`, with `::/0` for IPv6, allows every address as before, except on Cilium.
+- **On Cilium** the empty list also let the pod reach the API server and the core, and no address does that for a node or a pod of
+  the cluster. Without [the policy for Cilium](../install/values-workloads.md#on-cilium) the agent and the observer lose the API server after the upgrade.
 - A list that is too narrow cuts the pod off. After the upgrade, look at the pod's log for connections that time out.
 - An upgrade that is refused changes nothing: the release you have keeps running.
 
