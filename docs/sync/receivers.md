@@ -30,9 +30,9 @@ and nothing is written or recorded.
  "kinds": ["audit.event"], "routes": ["sync.entries"]}
 ```
 
-**It is never open.** The core refuses to start with the receiver on unless a provider has the `sync.entries` route or
-`CLEARANCE_ADMINS` names a principal (an admin is how the first stream is registered, [below](routes.md#registering-a-stream)): with none of them
-no one could use it. With `--insecure-dev-auth` it is refused too. Callers authenticate with the core's workload
+**It is never open.** The core refuses to start with the receiver on unless a provider has the `sync.entries` route, or
+`CLEARANCE_ADMINS` or `CLEARANCE_SYNC_REGISTRARS` names a principal (who registers the first stream,
+[below](routes.md#registering-a-stream)): with none of them no one could use it. With `--insecure-dev-auth` it is refused too. Callers authenticate with the core's workload
 authentication (an audience-bound, expiring token); a request with no token is `401` and writes nothing.
 
 **Settings** (all optional; the chart values are `sync.receive.*`):
@@ -47,6 +47,7 @@ authentication (an audience-bound, expiring token); a request with no token is `
 | Body of a mirror request (records or a checkpoint) | `CLEARANCE_SYNC_MAX_STREAM_BODY` | 4 MiB | 16 MiB |
 | Entries and mirror requests in the receiver at once | `CLEARANCE_SYNC_MAX_QUEUE` | 32 | 1024 |
 | One `sync.refused` record per (provider or stream, code) per | `CLEARANCE_SYNC_REFUSAL_INTERVAL` | `1h` | 1m to 24h |
+| Who may register streams beside the admins ([registrars](routes.md#registrars), beta) | `CLEARANCE_SYNC_REGISTRARS` | none | wildcards only: refused |
 | Witness keys a mirrored checkpoint's cosignatures are verified against ([below](#witness-cosignatures)) | `CLEARANCE_SYNC_WITNESS_KEYS_FILE` | unset: nothing is checked | 64 keys, 64 KiB |
 | Distinct witnesses that must have cosigned | `CLEARANCE_SYNC_WITNESS_MIN` (needs the keys file) | 1 | the witnesses listed |
 

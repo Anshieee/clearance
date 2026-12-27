@@ -992,3 +992,150 @@ func TestARunAgainDoesNotTurnAPlanToAnotherEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// GitHub did not take the approval, and another change of the commit is cleared before it is sent again. It is then an approval of
+// now: the comment names both changes and its delivery is recorded on each. Sent again without a further change, it stays as it is.
+func TestAnApprovalSentAgainStandsOnTheChangesOfNow(t *testing.T) {
+	f := deployGate(t)
+	c := f.add(t, gate.StateCleared, nil)
+	if out := f.askAs(t, head, 1, 1001); answerOf(out) != "approved" {
+		t.Fatal(answerOf(out), out.Comment)
+	}
+	recheck := func() gate.Undelivered {
+		t.Helper()
+		f.clock.advance(time.Minute)
+		list, err := f.svc.UndeliveredDeployments(f.ctx)
+		if err != nil || len(list) != 1 {
+			t.Fatal(list, err)
+		}
+		u, send, err := f.svc.RecheckApproval(f.ctx, list[0])
+		if err != nil || !send || *u.Answer != "approved" {
+			t.Fatal(u, send, err)
+		}
+		if stored := f.get(t, c.ID).Deployments[0]; *stored.AnsweredAt != *u.AnsweredAt {
+			t.Fatal(*stored.AnsweredAt, *u.AnsweredAt)
+		}
+		return u
+	}
+	first := recheck()
+	if again := recheck(); *again.AnsweredAt != *first.AnsweredAt || again.Comment != first.Comment {
+		t.Fatal("renewed without a new change", *first.AnsweredAt, *again.AnsweredAt)
+	}
+	web := f.add(t, gate.StateCleared, map[string]any{"app": "web"})
+	now := recheck()
+	if *now.AnsweredAt <= *first.AnsweredAt || !strings.Contains(now.Comment, c.ID) || !strings.Contains(now.Comment, web.ID) {
+		t.Fatal(*first.AnsweredAt, *now.AnsweredAt, now.Comment)
+	}
+	if again := recheck(); *again.AnsweredAt != *now.AnsweredAt || again.Comment != now.Comment {
+		t.Fatal("renewed twice", *now.AnsweredAt, *again.AnsweredAt)
+	}
+	if _, err := f.svc.DeploymentDelivered(f.ctx, c.ID, 1, "prod", 1001); err != nil {
+		t.Fatal(err)
+	}
+	on := map[any]int{}
+	for _, r := range f.records(t, "deploy.answer") {
+		on[r["app"]]++
+	}
+	if len(on) != 2 || on["gate-api"] != 1 || on["web"] != 1 {
+		t.Fatal(on)
+	}
+}
+
+// The approval is kept on a linked change, and the commit's link moves to another cleared change before it is sent again. It is renewed
+// once, for the new change, and then stays as it is, although the change that keeps it is no longer one of the commit's.
+func TestAnApprovalSentAgainIsRenewedOnceWhenTheLinkMoves(t *testing.T) {
+	f := deployGate(t)
+	first := f.add(t, gate.StateCleared, map[string]any{"treeDigest": treeA})
+	f.push(t, treeA, nil)
+	if out := f.ask(t, pushed, 1); answerOf(out) != "approved" || *out.Change != first.ID {
+		t.Fatal(answerOf(out), out.Comment)
+	}
+	given := *f.get(t, first.ID).Deployments[0].AnsweredAt
+	second := f.add(t, gate.StateCleared, map[string]any{"treeDigest": treeB, "pr": json.Number("8"), "head": headN(4)})
+	if got := f.push(t, treeB, nil); got.ID != second.ID {
+		t.Fatal(got.ID)
+	}
+	recheck := func() (at, comment string) {
+		t.Helper()
+		f.clock.advance(time.Minute)
+		list, err := f.svc.UndeliveredDeployments(f.ctx)
+		if err != nil || len(list) != 1 {
+			t.Fatal(list, err)
+		}
+		u, send, err := f.svc.RecheckApproval(f.ctx, list[0])
+		if err != nil || !send || *u.Answer != "approved" {
+			t.Fatal(u, send, err)
+		}
+		if stored := *f.get(t, first.ID).Deployments[0].AnsweredAt; stored != *u.AnsweredAt {
+			t.Fatal(stored, *u.AnsweredAt)
+		}
+		return *u.AnsweredAt, u.Comment
+	}
+	at, comment := recheck()
+	if at <= given || !strings.Contains(comment, second.ID) || strings.Contains(comment, first.ID) {
+		t.Fatal(given, at, comment)
+	}
+	kept := f.get(t, first.ID).UpdatedAt
+	if again, c := recheck(); again != at || c != comment || !f.get(t, first.ID).UpdatedAt.Equal(kept.Time) {
+		t.Fatal("renewed twice", at, again, comment, c)
+	}
+}
+
+// A run waits on a change of its own commit, which is also linked to a cleared change of another commit. When that one ends, the run is
+// rejected at once, not only when its own change is decided. Every commit linked to it is judged, and no other.
+func TestAWaitingRunIsRejectedWhenALinkedChangeEnds(t *testing.T) {
+	f := deployGate(t)
+	linked := f.add(t, gate.StateCleared, map[string]any{"treeDigest": treeA})
+	own := map[string]*gate.Change{}
+	for i, sha := range []string{pushed, headN(8), headN(9)} {
+		if sha != headN(9) {
+			if got := f.push(t, treeA, map[string]any{"head": sha}); got.ID != linked.ID {
+				t.Fatal("not answered with the change that cleared the tree", got.ID)
+			}
+		}
+		own[sha] = f.push(t, treeB, map[string]any{"app": fmt.Sprintf("web%d", i), "head": sha})
+		if out := f.ask(t, sha, int64(i)); answerOf(out) != "waiting" || *out.Change != own[sha].ID {
+			t.Fatalf("%s: %s", answerOf(out), out.Comment)
+		}
+	}
+	f.clock.advance(time.Second)
+	f.register(t, "ci", change(map[string]any{"objects": replicas, "head": headN(5)})) // a newer head of the same pull request
+	if s := f.get(t, linked.ID).State; s != gate.StateSuperseded {
+		t.Fatal(s)
+	}
+	for i, want := range []string{"rejected", "rejected", "waiting"} {
+		sha := []string{pushed, headN(8), headN(9)}[i]
+		if got := f.waitingAnswer(t, own[sha].ID, int64(i)); got != want || f.get(t, own[sha].ID).State != gate.StateHolding {
+			t.Errorf("%s: %s, want %s", sha[:7], got, want)
+		}
+	}
+}
+
+// The link itself may come while a run waits: a plan that was denied under another commit, registered for this one.
+func TestAWaitingRunIsRejectedWhenItsCommitIsLinkedToAnEndedChange(t *testing.T) {
+	for state, want := range map[string]string{gate.StateDenied: "rejected", gate.StateCleared: "waiting"} {
+		t.Run(state, func(t *testing.T) {
+			f := deployGate(t)
+			c := f.planAt(t, "net", head, "7", dnsNames, nil)
+			var err error
+			if state == gate.StateDenied {
+				_, err = f.svc.Deny(f.ctx, principals["erin"], c.ID, "no", "")
+			} else {
+				_, err = f.svc.Clear(f.ctx, principals["erin"], c.ID, "")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			own := f.push(t, treeB, map[string]any{"app": "web"})
+			if out := f.ask(t, pushed, 1); answerOf(out) != "waiting" {
+				t.Fatalf("%s: %s", answerOf(out), out.Comment)
+			}
+			if got := f.planAt(t, "net", pushed, "0", dnsNames, nil); got.ID != c.ID || got.State != state {
+				t.Fatal(got.ID, got.State)
+			}
+			if got := f.waitingAnswer(t, own.ID, 1); got != want {
+				t.Fatal(got)
+			}
+		})
+	}
+}

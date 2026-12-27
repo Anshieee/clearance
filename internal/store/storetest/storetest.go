@@ -58,6 +58,7 @@ func Run(t *testing.T, open Opener) {
 		{"ChangesApplied", testChangesApplied},
 		{"LastApplied", testLastApplied},
 		{"CommitChanges", testCommitChanges},
+		{"HoldingLinkedTo", testHoldingLinkedTo},
 		{"DeploymentRequests", testDeploymentRequests},
 		{"Definitions", testDefinitions},
 		{"Targets", testTargets},
@@ -1031,6 +1032,63 @@ func testCommitChanges(t *testing.T, open Opener) {
 	if got := ids(s.CommitChanges(bg, "o/other", "h1")); got != "" {
 		t.Fatal(got)
 	}
+}
+
+// testHoldingLinkedTo: the commits linked to a change, in the environments where a change of their own holds.
+func testHoldingLinkedTo(t *testing.T, open Opener) {
+	s := open(t, nil)
+	t0 := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	link := func(head, env, app, id string) store.CommitChange {
+		return store.CommitChange{Repo: "o/r", Head: head, Env: env, App: app, Cluster: "k1", Target: "tree", ChangeID: id, At: t0}
+	}
+	own := func(id, head, env, state string) store.Change {
+		return store.Change{ID: id, App: "own", Env: env, State: state, Repo: "o/r", Head: head, ExpiresAt: t0, Record: []byte(`{"id":"` + id + `"}`)}
+	}
+	read := func(r store.Reader, id, want string) {
+		t.Helper()
+		got, err := r.HoldingLinkedTo(bg, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, k := range got {
+			out = append(out, k.Repo+"@"+k.Head+"/"+k.Env)
+		}
+		if strings.Join(out, " ") != want {
+			t.Fatalf("%s: %q, want %q", id, out, want)
+		}
+	}
+	read(s, "c1", "")
+	const both = "o/r@h1/prod o/r@h5/dev"
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		for _, l := range []store.CommitChange{link("h1", "prod", "web", "c1"), link("h1", "prod", "api", "c1"), link("h2", "prod", "web", "c1"),
+			link("h3", "prod", "web", "c1"), link("h4", "prod", "web", "c2"), link("h5", "dev", "web", "c1"), link("h6", "prod", "web", "c1")} {
+			if err := tx.PutCommitChange(bg, l); err != nil {
+				return err
+			}
+		}
+		for _, c := range []store.Change{own("o1", "h1", "prod", "holding"), own("o1b", "h1", "prod", "holding"), own("o2", "h2", "prod", "cleared"),
+			own("o3", "h3", "dev", "holding"), own("o4", "h4", "prod", "holding"), own("o5", "h5", "dev", "holding")} {
+			if err := tx.PutChange(bg, c); err != nil {
+				return err
+			}
+		}
+		read(tx, "c1", both)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	read(s, "c1", both)
+	read(s, "c2", "o/r@h4/prod")
+	read(s, "c3", "")
+	if err := s.Atomic(bg, func(tx store.Tx) error { return tx.PutChange(bg, own("o1", "h1", "prod", "denied")) }); err != nil {
+		t.Fatal(err)
+	}
+	read(s, "c1", both)
+	if err := s.Atomic(bg, func(tx store.Tx) error { return tx.PutChange(bg, own("o1b", "h1", "prod", "cleared")) }); err != nil {
+		t.Fatal(err)
+	}
+	read(s, "c1", "o/r@h5/dev")
 }
 
 // testDeploymentRequests: one row per request, whose second write moves its entry only, and the requests of one run and environment by age.

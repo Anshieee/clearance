@@ -368,9 +368,9 @@ sync:
     egress: []
   # The sync receiver (C-24, docs/sync.md): POST /v1/sync/entries, where a registered appender records batches of claimed
   # audit.event entries. Off by default, and every sync.receive.* setting with it off is refused. It is never open: it needs a
-  # provider in `providers` whose routes list sync.entries (kinds must list audit.event; the provider then does nothing else) or
-  # `admins`, and callers authenticate with the core's workload authentication (auth.workload). The chart adds no Secret and no
-  # cluster-scoped object; a caller in another namespace needs networkPolicy.core.from to name it.
+  # provider in `providers` whose routes list sync.entries (kinds must list audit.event; the provider then does nothing else),
+  # `admins` or `registrars`, and callers authenticate with the core's workload authentication (auth.workload). The chart
+  # adds no Secret and no cluster-scoped object; a caller in another namespace needs networkPolicy.core.from to name it.
   receive:
     enabled: false
     limits:
@@ -379,7 +379,8 @@ sync:
       maxBodyBytes: 0
       # The mirrored-stream routes (C-25): CLEARANCE_SYNC_MAX_RECORDS (0: 500 records per batch, at most 2000) and
       # CLEARANCE_SYNC_MAX_STREAM_BODY (0: 4194304 bytes per request, at most 16777216). Streams are registered by an admin
-      # (`admins`) through PUT /v1/sync/streams/{id}, never by chart values: they carry public keys and are recorded.
+      # (`admins`) or a registrar (`registrars`) through PUT /v1/sync/streams/{id}, never by chart values: they carry public
+      # keys and are recorded.
       maxRecords: 0
       maxStreamBodyBytes: 0
     # CLEARANCE_SYNC_RATE: what one authenticated principal may sustain (0: 20 requests and 4194304 bytes per second). Over it a
@@ -392,6 +393,10 @@ sync:
     # CLEARANCE_SYNC_REFUSAL_INTERVAL: one sync.refused record per (provider, code) per interval (a Go duration, 1m to 24h;
     # empty: 1h).
     refusalInterval: ""
+    # CLEARANCE_SYNC_REGISTRARS (beta): principal globs that may register mirrored streams, beside `admins`, and get no
+    # other route by it. A registrar can still read, write to and cut off every stream here (docs/sync/routes.md).
+    # `*` and other entries that are wildcards only are refused.
+    registrars: []
     # Witness cosignatures on mirrored checkpoints (C-25a, docs/sync.md). Empty keys (the default): a note's cosignatures are
     # kept as sent and nothing is checked. With keys, every mirrored checkpoint must carry valid cosignatures of at least `min`
     # distinct witnesses listed here or it is refused (409 witness-unverified, a sync.refused record), and the checkpoints
