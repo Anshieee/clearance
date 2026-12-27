@@ -6,8 +6,8 @@
 #   tools/cmp-conformance.sh IMAGE ARGO_CD_CHART_VERSION [ARGO_CD_VERSION]
 #
 # The cluster must exist and be the current kubectl context (the workflow creates it with kind); IMAGE must be in the
-# local docker daemon. ARGO_CD_VERSION, when given, is checked against the repo-server's image tag, so a matrix leg
-# cannot silently test another Argo CD than it names. It creates, in the cluster:
+# local docker daemon. ARGO_CD_VERSION, when given, is the image tag the chart installs (global.image.tag), and the
+# repo-server's is checked against it, so a matrix leg cannot silently test another Argo CD than it names. It creates, in the cluster:
 #   - the test double (tools/cmpsmoke, image built from tools/cmpsmoke/Dockerfile): the plugin's core, which answers
 #     "cleared", "denied" for the app `denied` and an unreadable answer for the app `fault`, and the git host (smart
 #     HTTP) serving a gitops repository and a chart repository built here;
@@ -223,6 +223,8 @@ chart_tgz="$("$root/tools/fetch-argocd-chart.sh" "$chart_version" "${CMP_CHART_C
 # chart's default.
 chart_args=(argocd "$chart_tgz" -n "$ns_argo" -f "$work/argocd-values.yaml"
   --set dex.enabled=false --set notifications.enabled=false)
+# The chart of an older minor stops at the patch that was current when the next minor came out: run the patch asked for.
+[ -z "$want_argocd" ] || chart_args+=(--set "global.image.tag=$want_argocd")
 # Every image the chart runs is pulled into the kind node first, with retries: a public registry's rate limit (a 429
 # on the redis image) would otherwise leave a pod in ImagePullBackOff until helm's wait gives up. The pods then start
 # from the node's copy (the chart's pullPolicy is IfNotPresent). The image under test is not pulled: it is kind-loaded.

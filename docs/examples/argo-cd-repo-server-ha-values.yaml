@@ -1,4 +1,4 @@
-# Values for the official argo-cd Helm chart (checked against chart 10.3.2, Argo CD v3.5.0): the repo-server with two
+# Values for the official argo-cd Helm chart (checked against chart 10.20.14, Argo CD v3.6.7): the repo-server with two
 # replicas, a PodDisruptionBudget, and the clearance-cmp sidecar on each replica. Opt in by adding this to your own
 # argo-cd values; nothing in Clearance's own charts changes, and a single repo-server (the chart's default) keeps
 # working as before. What each of the plugin's caches does on a second replica and on a restart:
