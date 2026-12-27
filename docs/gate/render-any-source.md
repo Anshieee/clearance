@@ -174,6 +174,10 @@ command reads private repositories with the operator's own git credential helper
 `helm`, `kustomize` and `git` on the PATH, **of the versions Argo CD runs** (finding 1); the report names the ones it
 used.
 
+**Result, 2026-12-27** (Argo CD v3.5.13; helm v4.2.1, kustomize v5.8.3; two Argo CD instances of a development lab): 109
+Applications, 157 sources (69 Helm, 49 directory, 38 ref, 1 kustomize). 103 are **identical** (2,091 objects), 5
+**differ** and 1 is **unsupported**, from findings 2 to 4.
+
 **Result, 2026-11-11** (Argo CD v3.5.0; renderer helm v4.2.1, kustomize v5.8.1; every Application of the Argo CD instances of the first installs; 186 sources rendered: 83 Helm, 65 directory, 37 ref, 1 kustomize found by its
 `kustomization.yaml`): 143 Applications, of which 133 were **identical** (2,130 objects hash-identical), 6 **differ**, 3 are **unsupported** and
 1 is **not comparable**. The slowest plugin-side render (fetching included, from a laptop) took 8.3 s, against the sidecar's 80 s. The six that
