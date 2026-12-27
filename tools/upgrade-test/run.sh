@@ -25,6 +25,8 @@ set -euo pipefail
 : "${PREV_CHART:?}" "${PREV_TAG:?}" "${NEW_CHART:?}" "${NEW_TAG:?}" "${INSTALLTEST_IMAGE:?}" "${COMPAT:?}" "${VERSION:?}"
 here=$(cd "$(dirname "$0")" && pwd)
 ci=$here/../chart-install-test
+# shellcheck source=tools/node-images.sh
+. "$here/../../tools/node-images.sh"
 ns=clearance
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 fail=0
@@ -57,7 +59,7 @@ kubectl -n "$ns" create secret generic clearance-db-password --from-literal=pass
 kubectl -n "$ns" create secret generic clearance-db \
   --from-literal=uri="postgres://clearance:${pw}@postgres.${ns}.svc:5432/clearance?sslmode=disable" >/dev/null
 unset pw
-kubectl -n "$ns" apply -f "$ci/postgres.yaml"
+node_manifest "$ci/postgres.yaml" | kubectl -n "$ns" apply -f -
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
 # The upgrade keeps the names it already has: every install here names the legacy product domain, as docs/upgrade.md
