@@ -451,7 +451,8 @@ func (c *gateCtx) noteUntrusted(name string, stderr io.Writer) {
 func (c *gateCtx) verifyToken(ctx context.Context, r *gate.Runner, name, id string, d *describe.Description, ans *gate.ClearanceAnswer, stderr io.Writer) int {
 	if ans.Token == nil {
 		if r.RequireToken() { // --require-token, or a pin
-			fmt.Fprintf(stderr, "clearance %s: %s has no live clearance token and a verified token is required: do not apply\n", name, id)
+			fmt.Fprintf(stderr, "clearance %s: %s has no live clearance token and a verified token is required: do not apply: %s\n", name, id,
+				noTokenCause(ctx, c.f.url, d.Subject.Kind))
 			return exitDenied
 		}
 		fmt.Fprintf(stderr, "clearance %s: the core issued no live clearance token for %s: the change's state and root (and, on release, its target) are the check\n", name, id)
