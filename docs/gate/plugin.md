@@ -186,6 +186,11 @@ history and `kubectl describe` show for the hook. The Job runs as uid 65532 with
 projected service-account token (audience `clearance`) and nothing else, and is deleted on success
 (`BeforeHookCreation,HookSucceeded`).
 
+The Job is in sync wave `-1000000000`, so Argo CD starts the application's own PreSync hooks (Helm's `pre-install` and `pre-upgrade`
+hooks too) after it has ended. What the Job itself needs must therefore be in the namespace before the sync: the CA ConfigMap, when
+one is set, a NetworkPolicy that lets it reach the core, and the pull secret for its image. A PreSync hook of the application cannot
+create them: the Job would wait for them until its deadline, and the sync would then fail.
+
 **It is not a control.** `argocd app sync --strategy apply` skips hooks, and so skips the wait; the sync still meets
 admission, which refuses every object the namespace's grant does not list. The wait makes the sync readable and
 keeps Argo CD from applying while a person is deciding; admission is what refuses.
