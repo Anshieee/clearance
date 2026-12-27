@@ -185,8 +185,8 @@ and its original sources are not in the cluster.
 1. **The renderer's Helm must be Argo CD's Helm.** Argo CD v3.5.0 ships Helm 4.2.1 and kustomize 5.8.1
    (`hack/tool-versions.sh`); the sidecar image had Helm 3.21.3. With Helm 3 the first run differed on one Application, whose
    config is rendered from a value the Application sets to `null`: Helm 3 kept `opencensus: null` in the
-   rendered config, Argo CD's Helm 4 did not. The Dockerfile now pins Helm v4.2.1 and kustomize v5.8.1 (checksum-verified, both
-   architectures) and says to move them with Argo CD. This also changes the tool the chart-mode path runs once
+   rendered config, Argo CD's Helm 4 did not. The Dockerfile now pins Helm v4.2.1 and kustomize v5.8.3, the versions of Argo CD v3.5.13
+   (checksum-verified, both architectures), and says to move them with Argo CD. This also changes the tool the chart-mode path runs once
    the image is rebuilt, to the one Argo CD uses for the same chart; the 11 Applications on the chart mode's chart above
    (`charts/<application-chart>` from git) are identical.
 2. **`annotations: null`.** A chart that renders `annotations:` with no value hashes with a null there (so does the

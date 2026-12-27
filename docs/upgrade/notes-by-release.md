@@ -13,6 +13,19 @@ component: install
 Upgrading from an older release? Read the notes in between first: [0.76.0 to 0.77.0](notes-0-76-to-0-77.md), and before that
 [0.69.1 to 0.75.0](notes-0-69-to-0-75.md). From 0.75.0 every install must name its product domain.
 
+## 0.81.0: the Argo CD plugin has kustomize 5.8.3 {#plugin-kustomize}
+
+This is for an Application that the plugin renders with kustomize, when a `secretGenerator` with `behavior: merge` merges into a
+Secret that has `stringData` in Git. For every other Application there is nothing to do.
+
+The plugin's kustomize was 5.8.1, which leaves the keys of `stringData` out of the merged Secret. Argo CD 3.4.19, 3.5.13 and 3.6.7
+have 5.8.3, which keeps them, and now the plugin does too.
+
+- **After you upgrade the plugin image**, such an Application renders a Secret with more keys. That is a new change, so it needs a
+  new clearance. Look at the Secret before you clear it: the added keys are the ones in Git.
+- **To find them**, look in your Git repositories for `behavior: merge` under a `secretGenerator`.
+- **Rollback** is open. With the older image the keys are left out again, and that is a new change too.
+
 ## 0.78.0: the chart's database outlives the release
 
 This is for an install with `cnpg.enabled: true`. From 0.78.0 an uninstall, `cnpg.enabled` set back to `false`, an Argo CD

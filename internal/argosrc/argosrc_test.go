@@ -416,6 +416,18 @@ func TestKustomize(t *testing.T) {
 	}
 }
 
+// TestKustomizeKeepsStringData: a secretGenerator that merges into a plain Secret keeps its stringData, as the kustomize
+// of Argo CD 3.4.19, 3.5.13 and 3.6.7 does. kustomize 5.8.1 and older drop it.
+func TestKustomizeKeepsStringData(t *testing.T) {
+	need(t, "kustomize")
+	repo := gitRepo(t, map[string]string{
+		"app/kustomization.yaml": "resources: [secret.yaml]\nsecretGenerator:\n- name: app\n  behavior: merge\n  literals: [added=generated]\n",
+		"app/secret.yaml":        "apiVersion: v1\nkind: Secret\nmetadata: {name: app}\nstringData: {plain: from-git}\n",
+	})
+	res := mustRender(t, &recorder{}, Request{AppName: "k", Namespace: "ns", Sources: []Source{{RepoURL: repo, Path: "app"}}})
+	has(t, res, "added: Z2VuZXJhdGVk", "plain: ZnJvbS1naXQ=")
+}
+
 // TestKustomizeBuildOptions: the build options are a parameter the Application's author controls, so only an allow
 // list passes. A refused option never reaches kustomize (no kustomize command runs at all); an allowed one is passed
 // on exactly as written. Uses a fake kustomize, so it needs git but not kustomize or helm.

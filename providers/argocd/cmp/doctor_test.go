@@ -72,7 +72,7 @@ func newDoctorFixture(t *testing.T) *doctorFixture {
 	t.Helper()
 	dir := t.TempDir()
 	f := &doctorFixture{argo: "3.4.6", dir: dir, token: filepath.Join(dir, "token"), plugin: filepath.Join(dir, "plugins"), server: filepath.Join(dir, "argocd-cmp-server"),
-		tools: map[string]string{"git": "git version 2.45.0", "helm": "v4.2.1", "kustomize": "v5.8.1"}}
+		tools: map[string]string{"git": "git version 2.45.0", "helm": "v4.2.1", "kustomize": "v5.8.3"}}
 	if err := os.WriteFile(f.token, []byte("tok-secret-value\n"), 0o440); err != nil {
 		t.Fatal(err)
 	}
