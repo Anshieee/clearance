@@ -951,8 +951,9 @@ slack:
     caConfigMap: ""
     caKey: ca.crt
   # Extra volumes and mounts for the slack pod, appended after the chart's own (as core.extraVolumes and api.extraVolumes are).
-  # Unlike tls.caConfigMap, which sets the trust for slack's calls to the core and the api, these add a file for one purpose only
-  # (for example a CA bundle that SSL_CERT_FILE in extraEnv points at, for an https JWKS fetch). Empty: none.
+  # Unlike tls.caConfigMap, which sets the trust for slack's calls to the core and the api, these add files and by themselves
+  # change no trust. For an identity provider behind a private CA, SSL_CERT_FILE in extraEnv can name one; the whole process then trusts
+  # that CA beside the public roots (docs/tls.md). Empty: none.
   extraVolumes: []
   extraVolumeMounts: []
   # Go durations ("": the defaults: 30 days, 120s, 60s, 30m, 15m, 6h). ledgerReminderEvery: how often the ops channel is told again that

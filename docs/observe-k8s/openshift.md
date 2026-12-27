@@ -121,6 +121,43 @@ spec:
       outputRefs: [clearance]
 ```
 
+**The CA of the forwarder's client certificate.** When one of these is wrong, the receiver refuses the sender and no audit event arrives:
+
+- **The CA** is an X.509 version 3 certificate with `basicConstraints` `CA:TRUE`. A version 3 certificate without it is refused, and
+  `openssl x509 -req -signkey` without an extension file makes no CA of this kind.
+- **The client certificate's signature** uses SHA-256 or stronger. SHA-1 is refused.
+- **The client certificate's use**: when it has an `extendedKeyUsage`, that must include `clientAuth`.
+- **Its name**: the common name, or a DNS name in it, is in `webhook.allowedClients`.
+
+This makes a CA and a client certificate that fit:
+
+```shell
+cat > forwarder.cnf <<'EOF'
+[req]
+distinguished_name = dn
+x509_extensions = ca
+prompt = no
+[dn]
+CN = clearance-forwarder-ca
+[ca]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign
+subjectKeyIdentifier = hash
+[client]
+basicConstraints = CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = clientAuth
+EOF
+openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 730 -config forwarder.cnf -keyout client-ca.key -out client-ca.crt
+openssl req -new -newkey rsa:3072 -nodes -subj /CN=clearance-log-forwarder -keyout client.key -out client.csr
+openssl x509 -req -in client.csr -CA client-ca.crt -CAkey client-ca.key -CAcreateserial -sha256 -days 365 \
+  -extfile forwarder.cnf -extensions client -out client.crt
+```
+
+`client-ca.crt` is the `ca.crt` of `clearance-observe-k8s-tls`. `client.crt` and `client.key` are the `tls.crt` and `tls.key` of
+`clearance-forwarder-tls`. Keep `client-ca.key` out of the cluster. To check a CA that you already have, look for `Version: 3` and
+`CA:TRUE` in `openssl x509 -in client-ca.crt -noout -text`.
+
 The audit input at `WriteRequestBodies` is every write on the cluster; the pipeline's noise rules, scopes and the policy filter
 what is assessed, as for any source. The input's field names above are from the Logging 6 documentation and **to confirm**.
 
