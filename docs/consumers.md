@@ -166,6 +166,12 @@ Three words. They say what a release will not change under you.
   names are never renamed. The Go client's `UnavailableError.RetryAfter` and the Python client's
   `CoreUnavailable.retry_after` follow their packages' rules ([core.md](core/binary-api.md#decisions-outcomes-and-records),
   [provider-protocol.md](provider-protocol/protocol.md#a-busy-core)).
+- The core's measure of evidence size (new in this release): the settings `CLEARANCE_EVIDENCE_WARN_RECORD_BYTES` and
+  `CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES`, the chart values `core.evidenceWarn.recordBytes` and `.senderHourBytes`, and
+  the metrics `clearance_record_size_bytes{sender}`, `clearance_sender_hour_size_bytes`,
+  `clearance_sender_hour_untracked_total` and `clearance_change_size_bytes`. The defaults (1 MiB, 64 MiB) and the buckets may
+  change in a minor release with a CHANGELOG entry; the metric names, the label name and its values are never renamed. The
+  text of the log line is for people ([core.md](core/configuration.md#evidence-size)).
 - The core's exception surge alert (new in this release; chart `core.alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`): `ClearanceExceptionSurge`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; the runbook is [Exception surge](core/configuration.md#exception-surge).
 - The collector's exception surge alert (new in this release; observe-k8s chart `alerts.enabled`, `alerts.labels`, `alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`, all off by default): a `PodMonitor` for the collector's metrics port (`alerts.enabled`) and the `PrometheusRule` with `ClearanceObserveExceptionSurge`, from `clearance_observe_exceptions_total`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; see [Exception surge](observe-k8s/collector.md#exception-surge).
 - The collector's audit detail alert (new in this release; observe-k8s chart `alerts.auditDetail.enabled`, off by default): `ClearanceObserveAuditDetailMissing` in the same `PrometheusRule`, from `clearance_observe_audit_detail_missing`. Its severity, expression and duration may change in a minor release with a CHANGELOG entry; see [Audit detail](observe-k8s/collector.md#audit-detail).
