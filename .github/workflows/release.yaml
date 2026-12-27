@@ -675,3 +675,17 @@ jobs:
           args=$(tools/release-line.sh release-args "$GITHUB_REF_NAME" "$LINE")
           mapfile -t release_args <<< "$args"
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" "${release_args[@]}"
+
+  docs-site:
+    # Starts docs-release.yaml, which publishes the docs site again when it does not name the latest release. It runs after
+    # everything is published, and its failure does not fail the release: docs-release.yaml also looks once an hour.
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write # starts docs-release.yaml
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs-release.yaml --repo "$GITHUB_REPOSITORY" --ref main

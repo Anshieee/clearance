@@ -1,13 +1,11 @@
 name: docs-release
 # Publishes the docs site again when the release GitHub marks as latest is not the one the site names (/release.txt).
-# It looks when the release workflow ends, once an hour, and when started by hand.
+# It looks when release.yaml's last job starts it, once an hour, and when started by hand.
 # There is no `release` trigger, because it would miss both cases: a release from main is created with GITHUB_TOKEN,
-# whose events start no workflow; and a patch release marked latest by hand would read this file at its own tag, where
-# a line cut earlier does not have it. All three triggers below read it from the default branch.
+# whose events start no workflow (a workflow_dispatch is the exception); and a patch release marked latest by hand would
+# read this file at its own tag, where a line cut earlier does not have it. There is no `workflow_run` trigger either: the
+# repository's Actions policy does not allow that event (CONTRIBUTING.md). Both triggers below read it from the default branch.
 on:
-  workflow_run:
-    workflows: [release]
-    types: [completed]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
