@@ -130,8 +130,9 @@ scoped to an app, environment or cluster does not list it (`gateMatch` keeps onl
 ### The lookup by tree (core)
 
 Argo CD syncs the merge commit, not the PR head the CI check registered, so `POST /v1/clearances`
-with `pr: 0` and a bound manifest-tree digest first looks for a **cleared, unexpired change of the same app,
-environment, cluster and tree** and answers it, recording nothing; otherwise the registration proceeds as before (a
+with `pr: 0` and a bound manifest-tree digest first looks for a **cleared change of the same app,
+environment, cluster, repository and tree** and answers it, recording nothing. The change counts for as long as its token lives: until its
+[horizon](../core/tokens.md#nonce-replay-and-a-new-head), and past it while it is the version that the target runs; otherwise the registration proceeds as before (a
 new change, superseding older pushed commits of the same app, environment and cluster). A registration with a PR is
 never answered by tree. One consequence for the existing rule that a new pushed head supersedes the older ones: a
 push whose tree is already cleared no longer supersedes anything (the same tree is the same change). Memory and
