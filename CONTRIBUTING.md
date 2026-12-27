@@ -50,11 +50,18 @@ time or equipment may need your employer's written approval.
 
 ## Proposing changes
 
-1. Open an issue describing the change you have in mind, unless it is trivial.
+1. Open an issue describing the change you have in mind, unless it is trivial. To work on an issue that is already open,
+   comment on it first and wait for an answer: a maintainer assigns it to you, so that two people do not do the same work.
+   If an issue has an assignee, or an open pull request that names it, ask there before you start.
 2. Fork the repository and create a branch from `main`.
 3. Keep commits focused and signed off.
-4. Open a pull request and describe what changed and why.
-5. A change to an item listed as stable in [docs/consumers.md](docs/consumers.md) follows the version policy on that page.
+4. If a user can see the change, add one file under `changes/<section>/`. [changes/README.md](changes/README.md) says how.
+   Do not edit `CHANGELOG.md`.
+5. Open a pull request, describe what changed and why, and name the issue (`Fixes #123`).
+6. A change to an item listed as stable in [docs/consumers.md](docs/consumers.md) follows the version policy on that page.
+
+On your first pull request the checks wait until a maintainer has looked at it and started them. You do not need to do
+anything for that.
 
 `main` requires branches to be up to date, so the `pr-auto-update` workflow merges `main` into one pull request at a
 time that has auto-merge on (the one armed first, and only when no up-to-date pull request is still waiting on a
