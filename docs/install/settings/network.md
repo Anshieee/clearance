@@ -15,7 +15,7 @@ ids: [DOC-17]
 
 # Every setting: the ledger, sync, TLS, network and routes
 
-You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 206 settings.
+You do not need this page to install Clearance: [start with the levels](../settings.md). This is one of four lists to look a setting up in, with 207 settings.
 
 **Level**: 1 everyone, 2 before production, 3 when you need the feature named, 4 rarely changed. **Default**: when it is empty, the words after it say what empty means. *Then* gives the value used instead.
 
@@ -83,6 +83,7 @@ More: [The entries receiver](../../sync/receivers.md#the-entries-receiver).
 | `sync.receive.rate.bytesPerSecond` | number | `0`, then 4 MiB | 3, Sync | Bytes a second from one sender. |
 | `sync.receive.maxQueue` | number | `0`, then `32` | 3, Sync | Requests handled at once, up to 1024. |
 | `sync.receive.refusalInterval` | duration | `""`, then `1h` | 3, Sync | How often the same refusal is recorded, 1m to 24h. |
+| `sync.receive.registrars` | list | `[]`, only an admin registers a stream | 3, Sync | Callers that may register mirrored streams, beside the admins. |
 | `sync.receive.witness.keys` | text | `""`, witness signatures are kept but not checked | 3, Sync | Public keys of the witnesses a mirrored log must carry, one on each line. |
 | `sync.receive.witness.min` | number | `0`, then `1` | 3, Sync | How many of those witnesses must have signed. |
 

@@ -6,6 +6,7 @@ package syncrecv
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -49,7 +50,14 @@ type Config struct {
 	// Witnesses are the witness keys cosignatures on a mirrored checkpoint are verified against (C-25a). nil: none
 	// configured, a note's cosignatures are kept as sent and nothing is checked (the behaviour before C-25a).
 	Witnesses *Witnesses
+	// Registrars are principal globs that may register mirrored streams (PUT /v1/sync/streams/{id}) beside the admins, and get
+	// no other route by it (SC-24). None by default. An entry that names nobody in particular is refused (Resolved).
+	Registrars []string
 }
+
+// anybody matches a glob made of `*`, `?` and [sets] only: it names nobody in particular. The chart has the same expression
+// (clearance.syncReceiveGuards).
+var anybody = regexp.MustCompile(`^([*?]|\[!?\]?[^\]]*\])*$`)
 
 // Resolved returns c with every zero field replaced by its default, or the reason it cannot run.
 func (c Config) Resolved() (Config, error) {
@@ -77,6 +85,11 @@ func (c Config) Resolved() (Config, error) {
 		{"the writer queue", c.MaxQueue, CeilingMaxQueue}} {
 		if x.v < 1 || x.v > x.ceil {
 			return c, fmt.Errorf("sync receive: %s is 1 to %d, got %d", x.name, x.ceil, x.v)
+		}
+	}
+	for _, g := range c.Registrars {
+		if anybody.MatchString(g) {
+			return c, fmt.Errorf("sync receive: the registrar %q is wildcards only: name who may register streams", g)
 		}
 	}
 	if c.RefusalInterval < MinRefusalInterval || c.RefusalInterval > MaxRefusalInterval {
@@ -116,8 +129,9 @@ func (c Config) Limits() syncverify.Limits {
 //	CLEARANCE_SYNC_WITNESS_KEYS_FILE a file of witness cosignature verifier keys, one per line: a mirrored checkpoint must then carry
 //	                                 valid cosignatures (default unset: cosignatures are kept as sent and not checked)
 //	CLEARANCE_SYNC_WITNESS_MIN       how many distinct witnesses must have cosigned (default 1; needs the keys file)
+//	CLEARANCE_SYNC_REGISTRARS        comma-separated principal globs that may register streams, beside CLEARANCE_ADMINS (default none)
 var envNames = []string{"CLEARANCE_SYNC_MAX_ENTRIES", "CLEARANCE_SYNC_MAX_BODY", "CLEARANCE_SYNC_MAX_RECORDS", "CLEARANCE_SYNC_MAX_STREAM_BODY", "CLEARANCE_SYNC_RATE", "CLEARANCE_SYNC_MAX_QUEUE",
-	"CLEARANCE_SYNC_REFUSAL_INTERVAL", "CLEARANCE_SYNC_WITNESS_KEYS_FILE", "CLEARANCE_SYNC_WITNESS_MIN"}
+	"CLEARANCE_SYNC_REFUSAL_INTERVAL", "CLEARANCE_SYNC_WITNESS_KEYS_FILE", "CLEARANCE_SYNC_WITNESS_MIN", "CLEARANCE_SYNC_REGISTRARS"}
 
 // FromEnv reads the receiver's Config. It returns nil, nil when the receiver is off.
 func FromEnv(getenv func(string) string) (*Config, error) {
@@ -173,6 +187,11 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 			return nil, fmt.Errorf("CLEARANCE_SYNC_REFUSAL_INTERVAL is %s to %s, not %q", MinRefusalInterval, MaxRefusalInterval, v)
 		}
 		c.RefusalInterval = d
+	}
+	for _, g := range strings.Split(getenv("CLEARANCE_SYNC_REGISTRARS"), ",") {
+		if g = strings.TrimSpace(g); g != "" {
+			c.Registrars = append(c.Registrars, g)
+		}
 	}
 	min := 1
 	if v := getenv("CLEARANCE_SYNC_WITNESS_MIN"); v != "" {

@@ -195,16 +195,16 @@ consistency proof from size `n` to the latest signed checkpoint, with that check
 A core can take batches of claimed `audit.event` entries from a registered appender at
 [`POST /v1/sync/entries`](../sync/receivers.md#the-entries-receiver). It is **off by default** (`CLEARANCE_SYNC_RECEIVE`, chart
 `sync.receive.enabled`), is never open (the core refuses to start with it on unless a provider has `routes: ["sync.entries"]`
-or `CLEARANCE_ADMINS` names someone, and with `--insecure-dev-auth`), and every one of its settings with it off is refused.
+or `CLEARANCE_ADMINS` or `CLEARANCE_SYNC_REGISTRARS` names someone, and with `--insecure-dev-auth`), and every one of its settings with it off is refused.
 Each entry becomes one record in the core's own chain, sealed with the appender's name; a key it already holds is a
 duplicate and appends nothing, but only if the entry is the same: a held key is `duplicate: true` when its stored `audit` and `source.sent_at` equal the entry's, and `key-reused` (the batch stops at that entry, nothing after it is stored, and it is not an acknowledgement) when either differs. Its counters are in `GET /readyz` under `sync_receive` (requests by result, batch sizes, the
 writer queue), which never makes the core unready; the core has no `/metrics` listener. Settings: `CLEARANCE_SYNC_MAX_ENTRIES`,
 `CLEARANCE_SYNC_MAX_BODY`, `CLEARANCE_SYNC_MAX_RECORDS`, `CLEARANCE_SYNC_MAX_STREAM_BODY`, `CLEARANCE_SYNC_RATE`,
-`CLEARANCE_SYNC_MAX_QUEUE`, `CLEARANCE_SYNC_REFUSAL_INTERVAL`, and `CLEARANCE_SYNC_WITNESS_KEYS_FILE` with `CLEARANCE_SYNC_WITNESS_MIN`
+`CLEARANCE_SYNC_MAX_QUEUE`, `CLEARANCE_SYNC_REFUSAL_INTERVAL`, `CLEARANCE_SYNC_REGISTRARS`, and `CLEARANCE_SYNC_WITNESS_KEYS_FILE` with `CLEARANCE_SYNC_WITNESS_MIN`
 (verify witness cosignatures on mirrored checkpoints; unset, nothing is checked: [sync.md](../sync/receivers.md#witness-cosignatures)).
 
 With the receiver on, the core also keeps **mirrored streams** (C-25): verified, verbatim copies of other chains, registered by an
-admin (`CLEARANCE_ADMINS`) at `PUT /v1/sync/streams/{id}`, written at `POST /v1/sync/records` and `POST /v1/sync/checkpoints` by the
+admin (`CLEARANCE_ADMINS`) or a [registrar](../sync/routes.md#registrars) at `PUT /v1/sync/streams/{id}`, written at `POST /v1/sync/records` and `POST /v1/sync/checkpoints` by the
 stream's registered principals, and read at `GET /v1/sync/streams/{id}` (the core and clearance-api) and
 `GET /v1/sync/streams/{id}/records` (clearance-api) by those principals, the stream's read-only `readers` and admins. A mirrored record is held beside the core's chain and never in it; each accepted
 batch is committed to by one `sync.accepted` record in the core's chain, and `clearance verify --stream` checks a copy from the
