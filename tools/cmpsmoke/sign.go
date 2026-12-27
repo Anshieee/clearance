@@ -33,12 +33,12 @@ type signing struct {
 
 	mu           sync.Mutex
 	held         map[string]map[string]any // change id -> the answer
-	clearRenders map[string]bool           // apps whose renders are answered as cleared before the release
+	clearRenders map[string]time.Time      // apps whose renders are answered as cleared before the release, and since when
 }
 
 func newSigning(unsigned, otherKey, otherTree, holding string) (*signing, error) {
 	s := &signing{unsigned: set(unsigned), otherKey: set(otherKey), otherTree: set(otherTree), holding: set(holding), held: map[string]map[string]any{},
-		clearRenders: map[string]bool{}}
+		clearRenders: map[string]time.Time{}}
 	for _, k := range []**token.KeySigner{&s.pinned, &s.other} {
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
@@ -60,10 +60,22 @@ func (s *signing) answer(ctx context.Context, ch map[string]any) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		ch["id"] = heldID(app)
-		if was := s.held[heldID(app)]; was != nil && (was["state"] == "cleared" || s.clearRenders[app]) {
+		was := s.held[heldID(app)]
+		if was != nil {
+			ch["created_at"] = was["created_at"]
+		}
+		if was != nil && (was["state"] == "cleared" || !s.clearRenders[app].IsZero()) {
+			// As the core says it: cleared by people, at a time after the change was registered.
+			ch["cleared_by"], ch["decided_at"] = "people", was["decided_at"]
+			if at := s.clearRenders[app]; !at.IsZero() {
+				ch["decided_at"] = at.Format(time.RFC3339Nano)
+			}
 			return s.sign(ctx, ch)
 		}
 		ch["state"], ch["tier"] = "holding", 2
+		if was == nil {
+			ch["created_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+		}
 		s.held[heldID(app)] = ch
 		return nil
 	}
@@ -121,7 +133,11 @@ func (s *signing) release(ctx context.Context, app string) error {
 	for k, v := range was {
 		ch[k] = v
 	}
-	ch["state"], ch["cleared_by"] = "cleared", "person:double"
+	ch["state"], ch["cleared_by"] = "cleared", "people"
+	ch["decided_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+	if at := s.clearRenders[app]; !at.IsZero() {
+		ch["decided_at"] = at.Format(time.RFC3339Nano)
+	}
 	if err := s.sign(ctx, ch); err != nil {
 		return err
 	}
@@ -136,7 +152,7 @@ func (s *signing) openGap(app string) error {
 	if s.held[heldID(app)] == nil {
 		return fmt.Errorf("no held change of app %q", app)
 	}
-	s.clearRenders[app] = true
+	s.clearRenders[app] = time.Now().UTC()
 	return nil
 }
 

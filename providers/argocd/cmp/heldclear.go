@@ -1,0 +1,53 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/jfillman/clearance/client"
+)
+
+// PROTOTYPE for clearance#801, not for merging: it shows whether Argo CD takes the wait Job up again after a cleared render
+// that carries it.
+
+// heldJobFor is how long after a clear a cleared render still carries the wait Job of the hold that ended. The Job waits up to
+// two minutes for the agent's grant; the rest is for a pod that starts late, a core that restarts and Argo CD seeing the end.
+const heldJobFor = 10 * time.Minute
+
+// heldClear is remembered of a cleared change that was held first: the commit it was held under and when it was cleared.
+type heldClear struct {
+	Head      string    `json:"head"`
+	DecidedAt time.Time `json:"decidedAt"`
+}
+
+// heldClearOf is the heldClear of the core's answer, or nil: the change is not cleared, is a pull request's (the plugin made no
+// Job for that one), was cleared as it was registered (both times are then the same), or a time cannot be read.
+func heldClearOf(ch *client.Change) *heldClear {
+	if ch.State != "cleared" || ch.PR != 0 || ch.DecidedAt == nil {
+		return nil
+	}
+	created, err := time.Parse(time.RFC3339Nano, ch.CreatedAt)
+	if err != nil {
+		return nil
+	}
+	decided, err := time.Parse(time.RFC3339Nano, *ch.DecidedAt)
+	if err != nil || !decided.After(created) {
+		return nil
+	}
+	return &heldClear{Head: ch.Head, DecidedAt: decided}
+}
+
+// writeHeldJob adds the wait Job to a cleared stream shortly after its hold ended, so that a sync that is still running keeps the
+// Job among its hooks, waits for it and deletes it. It is written to Argo CD only, never stored. Argo CD knows the Job by its
+// name, which is the held render's. No wait image: no Job, as the held render could not have had one either.
+func writeHeldJob(out io.Writer, h *heldClear, cfg Config, id, root string, now time.Time) error {
+	if h == nil || h.Head != cfg.Revision || cfg.WaitImage == "" || now.Sub(h.DecidedAt).Abs() > heldJobFor {
+		return nil
+	}
+	job, err := waitJobFor(cfg, id, root)
+	if err != nil {
+		return fmt.Errorf("the wait Job of the cleared change %s: %w", id, err)
+	}
+	return WriteStream(out, []map[string]any{job})
+}

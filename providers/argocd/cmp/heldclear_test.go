@@ -1,0 +1,68 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jfillman/clearance/client"
+)
+
+// A render shortly after a hold ended carries the wait Job, from the core's answer and from each store; no store holds it.
+func TestAClearedRenderCarriesTheWaitJobForATimeAfterAHold(t *testing.T) {
+	const job = `"kind":"Job"`
+	held := func(e *env, by string) {
+		at := e.now.Add(-time.Minute).Format(time.RFC3339Nano)
+		e.core.answer.Head, e.core.answer.ClearedBy, e.core.answer.DecidedAt = e.cfg.Revision, &by, &at
+		e.core.answer.CreatedAt = e.now.Add(-time.Hour).Format(time.RFC3339Nano)
+	}
+	for _, by := range []string{"people", "policy"} {
+		e := cachedEnv(t)
+		e.cfg.LKG = true
+		held(e, by)
+		for _, step := range []struct {
+			name  string
+			after time.Duration
+			want  int
+		}{{"the core's answer", 0, 1}, {"the caches", time.Minute, 1}, {"the core confirms", 4 * time.Minute, 1}, {"later", 5 * time.Minute, 0}} {
+			e.now = e.now.Add(step.after)
+			if out := e.gen(t); strings.Count(out, job) != step.want {
+				t.Errorf("%s, %s: %d Jobs, want %d", by, step.name, strings.Count(out, job), step.want)
+			}
+		}
+		for _, sub := range []string{rendersDir, lkgDir} {
+			cfg := e.cfg
+			cfg.chartCommit, cfg.chartLooked = chartSHA, true
+			key := map[string]string{rendersDir: renderKey(cfg), lkgDir: lkgKey(cfg)}[sub]
+			ent, ok := e.d.Cache.getEntry(sub, key, e.now)
+			if !ok || ent.Held == nil || strings.Contains(string(ent.Stream), job) {
+				t.Errorf("%s, %s: found %v, held %v, or the Job is stored", by, sub, ok, ent.Held)
+			}
+		}
+	}
+	for name, change := range map[string]func(*env){
+		"cleared as it was registered": func(e *env) { e.core.answer.CreatedAt = *e.core.answer.DecidedAt },
+		"a pull request's change":      func(e *env) { e.core.answer.PR = 7 },
+		"another commit":               func(e *env) { e.core.answer.Head = strings.Repeat("9", 40) },
+		"cleared long ago":             func(e *env) { e.now = e.now.Add(10 * time.Minute) },
+		"a clock far behind":           func(e *env) { e.now = e.now.Add(-12 * time.Minute) },
+		"no time":                      func(e *env) { e.core.answer.DecidedAt = nil },
+		"no wait image":                func(e *env) { e.cfg.WaitImage = "" },
+	} {
+		e := cachedEnv(t)
+		held(e, "people")
+		change(e)
+		if strings.Contains(e.gen(t), job) {
+			t.Errorf("%s: the render carries the Job", name)
+		}
+	}
+	// The outage policy serves the render without it.
+	e := cachedEnv(t)
+	held(e, "people")
+	e.gen(t)
+	e.now = e.now.Add(3 * time.Minute)
+	e.core.err = &client.UnavailableError{Op: "registerChange", Reason: "timeout"}
+	if strings.Contains(e.gen(t), job) {
+		t.Error("the outage policy: the render carries the Job")
+	}
+}
