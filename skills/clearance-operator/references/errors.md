@@ -712,8 +712,8 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-TOKEN: <summary>
 - What it means: The change is cleared, but its clearance token is missing, is not signed by a trusted key, has expired, or is for another tree, app, environment, cluster or repository.
-- The usual cause: The core's signing key was replaced and the plugin's trusted key was not, the core has no signing key or is a release that sends no token here, or something other than your core answered. A refusal is never worked around, so the plugin never falls back.
-- The fix: Check the trusted key against the core's; `doctor` `trusted-key`. A core without a signing key sends no token.
+- The usual cause: The core's signing key was replaced and the plugin's trusted key was not, the clearance has ended (7 days after the change was cleared, by default), the core has no signing key or is a release that sends no token here, or something other than your core answered. A refusal is never worked around, so the plugin never falls back.
+- The fix: Check the trusted key against the core's; `doctor` `trusted-key`. A core without a signing key sends no token. When the clearance has ended, push a new commit and have it cleared.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-TOKEN/
 
 ### CMP-RENDER-FETCH
