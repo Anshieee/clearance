@@ -37,6 +37,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 # shellcheck source=tools/retry.sh
 . "$root/tools/retry.sh"
+# shellcheck source=tools/node-images.sh
+. "$root/tools/node-images.sh"
 cluster=${KIND_CLUSTER:-clearance}
 ns=clearance
 published=ghcr.io/jfillman/charts
@@ -92,7 +94,7 @@ done
 # tag: a pod that runs it runs this checkout's image.
 docker tag "$CANDIDATE_IMAGE" "$image:v$CANDIDATE"
 kind load docker-image "$image:v$CANDIDATE" --name "$cluster"
-retry docker exec "$node" crictl pull "$image:v$PREV_VERSION" > /dev/null
+node_image_as "$image:v$PREV_VERSION"
 
 # ---- the example folder in a Git repository -------------------------------------------------------------------------
 step "the Git repository"
@@ -138,7 +140,7 @@ prerequisites() { # the namespace, an empty Postgres and the database Secret, as
   printf %s "$pw" | kubectl -n "$ns" create secret generic clearance-db-password --from-file=password=/dev/stdin > /dev/null
   printf %s "postgres://clearance:${pw}@postgres.${ns}.svc:5432/clearance?sslmode=disable" |
     kubectl -n "$ns" create secret generic clearance-db --from-file=uri=/dev/stdin > /dev/null
-  kubectl -n "$ns" apply -f "$here/postgres.yaml"
+  node_manifest "$here/postgres.yaml" | kubectl -n "$ns" apply -f -
   kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 }
 
@@ -165,17 +167,10 @@ argocd_chart=$("$root/tools/fetch-argocd-chart.sh" "$ARGOCD_CHART_VERSION" "${AR
 # The host name is part 4's: the folder made with the production prompt names its Git server, and is not edited.
 argocd_args=(argocd "$argocd_chart" -n argocd --set dex.enabled=false --set notifications.enabled=false
   --set "global.hostAliases[0].ip=$(address clearance-git)" --set "global.hostAliases[0].hostnames[0]=gitops.example.test")
-# Pull its images first, with retries. The chart's redis comes from a mirror that refuses anonymous runners for minutes
-# at a time: take Docker Hub's copy of the same tag then (tools/cmp-conformance.sh does the same).
+# Pull its images first (tools/node-images.sh), under the names the chart gives them.
 helm template "${argocd_args[@]}" | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' | sort -u > "$work/argocd-images"
 test -s "$work/argocd-images"
-while read -r img; do
-  if RETRY_TRIES=3 retry docker exec "$node" crictl pull "$img" > /dev/null < /dev/null; then continue; fi
-  hub="docker.io/library/${img#*/docker/library/}"
-  [ "$hub" != "docker.io/library/$img" ] || { echo "cannot pull $img"; exit 1; }
-  retry docker exec "$node" crictl pull "$hub" > /dev/null < /dev/null
-  docker exec "$node" ctr -n k8s.io images tag --force "$hub" "$img" > /dev/null < /dev/null
-done < "$work/argocd-images"
+while read -r img; do node_image_as "$img"; done < "$work/argocd-images"
 helm install "${argocd_args[@]}" --create-namespace --wait --timeout 8m > /dev/null
 running=$(kubectl -n argocd get deploy argocd-repo-server -o jsonpath='{.spec.template.spec.containers[?(@.name=="repo-server")].image}')
 [ "${running##*:}" = "$ARGOCD_VERSION" ] || { echo "the repo-server runs $running, not Argo CD $ARGOCD_VERSION"; exit 1; }
@@ -364,7 +359,7 @@ version=$(sed -n 's/^ *targetRevision: *\([0-9][0-9.]*\) *\(#.*\)\{0,1\}$/\1/p' 
 kubectl -n argocd delete application clearance-apps --wait --timeout=60s
 kubectl -n argocd delete application clearance --wait --timeout=60s
 kubectl delete namespace "$ns" --wait --timeout=180s
-retry docker exec "$node" crictl pull "$image:v$version" > /dev/null
+node_image_as "$image:v$version"
 
 # RUNBOOK.md, steps 2 and 3: the namespace and the five Secrets. prerequisites makes the namespace, clearance-db and the database.
 prerequisites

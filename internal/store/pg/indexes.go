@@ -95,6 +95,8 @@ var MapIndexes = []struct{ Name, DDL string }{
   WHERE record->>'agent' IS NOT NULL`},
 	{"clearance_evidence_app_name", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_app_name ON clearance_evidence ((left(record->>'app', 200)), seq)
   WHERE record->>'app' IS NOT NULL`},
+	// store.Reader.HoldingLinkedTo: the commits a change answers for, read each time a change ends.
+	{"clearance_commit_changes_change", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_commit_changes_change ON clearance_commit_changes (change_id)`},
 }
 
 // indexBuildTimeout bounds one index build (its own bound, not the statement timeout).

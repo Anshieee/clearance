@@ -34,13 +34,14 @@ api:
 # People: one OIDC issuer (your identity provider, for example Okta). allowedUsers is required with an issuer.
 oidc:
   issuer: https://idp.example.test
-  # The web client's client id: its ID token is what the web UI forwards, and its aud is that id (web.clientID, default clearance-web).
+  # The web client's client id: its ID token is what the web UI forwards, and its aud is that id (web.clientId, default clearance-web).
   audience: clearance-web
   allowedUsers: ["*@example.test"]
 # Who may break glass and deny any held change: user:<login> globs, as the issuer's userClaim names them.
 admins: ["user:admin@example.test"]
-signing:
-  existingSecret: clearance-signing-key
+token:
+  signingKey:
+    existingSecret: clearance-signing-key
 
 # An unknown cluster-scoped kind is tier 3: OpenShift's configuration is mostly cluster-scoped.
 gate:
@@ -61,7 +62,7 @@ web:
 
 # Exposure: an OpenShift Route for the people's web UI and one for the core (the repo-server reaches the core in the
 # cluster, so the core's Route is only for CI callers; leave it off if you have none).
-route:
+openshiftRoutes:
   web:
     enabled: true
     host: clearance.apps.example.test

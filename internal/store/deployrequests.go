@@ -12,6 +12,9 @@ type CommitChange struct {
 	At                            time.Time // when the commit was registered
 }
 
+// CommitEnv is a commit and the environment it is deployed to.
+type CommitEnv struct{ Repo, Head, Env string }
+
 // DeploymentRequest is one row of clearance_deployment_requests: a deployment GitHub asked about, the commit it is of and the
 // change that keeps its entry (the change's deployments). There is one row for each request, for good.
 type DeploymentRequest struct {

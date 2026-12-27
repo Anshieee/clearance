@@ -153,11 +153,11 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/argocd-charts
-          key: argocd-chart-10.3.2
-      - name: the documented HA values, rendered by the argo-cd chart (10.3.2, Argo CD v3.5.0)
+          key: argocd-chart-10.20.14
+      - name: the documented HA values, rendered by the argo-cd chart (10.20.14, Argo CD v3.6.7)
         run: |
           set -euo pipefail
-          chart="$(tools/fetch-argocd-chart.sh 10.3.2 "$RUNNER_TEMP/argocd-charts")"
+          chart="$(tools/fetch-argocd-chart.sh 10.20.14 "$RUNNER_TEMP/argocd-charts")"
           helm template argocd "$chart" -n argocd -f docs/examples/argo-cd-repo-server-ha-values.yaml > "$RUNNER_TEMP/argocd.yaml"
           python3 - "$RUNNER_TEMP/argocd.yaml" <<'PY'
           import sys, yaml
@@ -215,11 +215,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {argocd: v3.6.2, chart: 10.18.2, arch: amd64, runner: ubuntu-latest} # the current minor
-          - {argocd: v3.6.2, chart: 10.18.2, arch: arm64, runner: ubuntu-24.04-arm} # the current minor, on arm64
-          - {argocd: v3.5.7, chart: 10.11.7, arch: amd64, runner: ubuntu-latest} # the previous minor, its latest patch
-          - {argocd: v3.5.0, chart: 10.3.2, arch: amd64, runner: ubuntu-latest}  # the release the image's tools and the parity suite are pinned to
-          - {argocd: v3.4.6, chart: 10.2.2, arch: amd64, runner: ubuntu-latest}  # the oldest minor upstream still supports
+          # The newest patch of each minor. The argo-cd chart follows only the newest minor, so an older one is the last
+          # chart of that minor with its Argo CD image moved to the patch (tools/cmp-conformance.sh sets global.image.tag).
+          - {argocd: v3.6.7, chart: 10.20.14, arch: amd64, runner: ubuntu-latest} # the current minor
+          - {argocd: v3.6.7, chart: 10.20.14, arch: arm64, runner: ubuntu-24.04-arm} # the current minor, on arm64
+          - {argocd: v3.5.13, chart: 10.11.7, arch: amd64, runner: ubuntu-latest} # the previous minor
+          - {argocd: v3.4.19, chart: 10.2.2, arch: amd64, runner: ubuntu-latest}  # the oldest minor upstream still supports
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7

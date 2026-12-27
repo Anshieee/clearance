@@ -288,7 +288,7 @@
   "every-setting": "install-argocd-plugin/settings/#every-setting",
   "from-an-applicationset": "install-argocd-plugin/operating/#from-an-applicationset",
   "gating-one-application": "install-argocd-plugin/operating/#gating-one-application",
-  "installing-the-argo-cd-plugin-clearance-cmp": "install-argocd-plugin/sidecar/#installing-the-argo-cd-plugin-prerequisites-the-sidecar-and-doctor",
+  "installing-the-argo-cd-plugin-clearance-cmp": "install-argocd-plugin/sidecar/#installing-the-argo-cd-plugin-prerequisites-and-the-sidecar",
   "last-known-good-optional-off-by-default": "install-argocd-plugin/settings/#last-known-good-optional-off-by-default",
   "metrics-and-alerts-optional-off-by-default": "install-argocd-plugin/operating/#metrics-and-alerts-optional-off-by-default",
   "more-than-one-repo-server-ha-optional": "install-argocd-plugin/sidecar/#more-than-one-repo-server-ha-optional",
@@ -297,7 +297,7 @@
   "outline": "install-argocd-plugin/sidecar/#outline",
   "prerequisites": "install-argocd-plugin/sidecar/#prerequisites",
   "render-limits-and-the-filesystem-sandbox": "install-argocd-plugin/settings/#render-limits-and-the-filesystem-sandbox",
-  "run-doctor-first": "install-argocd-plugin/sidecar/#run-doctor-first",
+  "run-doctor-first": "install-argocd-plugin/doctor/#run-doctor-first",
   "the-sidecar": "install-argocd-plugin/sidecar/#the-sidecar",
   "troubleshooting": "install-argocd-plugin/troubleshooting/#troubleshooting",
   "turning-it-off-again": "install-argocd-plugin/operating/#turning-it-off-again",
@@ -307,6 +307,9 @@
   "with-plain-manifests-or-kustomize": "install-argocd-plugin/sidecar/#with-plain-manifests-or-kustomize",
   "with-the-argo-cd-operator": "install-argocd-plugin/sidecar/#with-the-argo-cd-operator",
   "with-the-official-argo-cd-helm-chart": "install-argocd-plugin/sidecar/#with-the-official-argo-cd-helm-chart"
+ },
+ "install-argocd-plugin/sidecar": {
+  "run-doctor-first": "install-argocd-plugin/doctor/#run-doctor-first"
  },
  "install-openshift": {
   "break-glass": "install-openshift/operating/#break-glass",
@@ -400,12 +403,12 @@
   "0740-a-change-of-an-agents-first-model-waits-for-a-person": "upgrade/notes-0-69-to-0-75/#0740-a-change-of-an-agents-first-model-waits-for-a-person",
   "0740-name-the-product-domain-before-the-next-minor-release": "upgrade/notes-0-69-to-0-75/#0740-name-the-product-domain-before-the-next-minor-release",
   "0750-name-the-product-domain-on-every-install": "upgrade/notes-0-69-to-0-75/#0750-name-the-product-domain-on-every-install",
-  "0760-an-opted-in-namespace-is-reported-on-before-its-first-clear": "upgrade/notes-by-release/#0760-an-opted-in-namespace-is-reported-on-before-its-first-clear",
-  "0760-the-gates-remaining-keys-follow-the-migration-step": "upgrade/notes-by-release/#0760-the-gates-remaining-keys-follow-the-migration-step",
-  "0760-upgrade-the-core-and-the-agent-before-the-wait-image": "upgrade/notes-by-release/#0760-upgrade-the-core-and-the-agent-before-the-wait-image",
-  "0761-request-fields-have-a-fixed-size": "upgrade/notes-by-release/#0761-request-fields-have-a-fixed-size",
-  "0770-corecorrelationbusinesskey-needs-an-hmac-key": "upgrade/notes-by-release/#0770-corecorrelationbusinesskey-needs-an-hmac-key",
-  "0770-each-registering-principal-gets-a-config-record-at-its-first-registration": "upgrade/notes-by-release/#0770-each-registering-principal-gets-a-config-record-at-its-first-registration",
+  "0760-an-opted-in-namespace-is-reported-on-before-its-first-clear": "upgrade/notes-0-76-to-0-77/#0760-an-opted-in-namespace-is-reported-on-before-its-first-clear",
+  "0760-the-gates-remaining-keys-follow-the-migration-step": "upgrade/notes-0-76-to-0-77/#0760-the-gates-remaining-keys-follow-the-migration-step",
+  "0760-upgrade-the-core-and-the-agent-before-the-wait-image": "upgrade/notes-0-76-to-0-77/#0760-upgrade-the-core-and-the-agent-before-the-wait-image",
+  "0761-request-fields-have-a-fixed-size": "upgrade/notes-0-76-to-0-77/#0761-request-fields-have-a-fixed-size",
+  "0770-corecorrelationbusinesskey-needs-an-hmac-key": "upgrade/notes-0-76-to-0-77/#0770-corecorrelationbusinesskey-needs-an-hmac-key",
+  "0770-each-registering-principal-gets-a-config-record-at-its-first-registration": "upgrade/notes-0-76-to-0-77/#0770-each-registering-principal-gets-a-config-record-at-its-first-registration",
   "a-chain-that-disagrees-with-a-checkpoint": "upgrade/restore-and-recover/#a-chain-that-disagrees-with-a-checkpoint",
   "adding-a-migration": "upgrade/how-upgrades-work/#adding-a-migration",
   "argo-cd-provider-the-three-vocabulary-settings": "upgrade/settings-and-names/#argo-cd-provider-the-three-vocabulary-settings",
@@ -422,7 +425,7 @@
   "upgrading-rolling-back-and-version-skew": "upgrade/how-upgrades-work/#upgrading-clearance-how-upgrades-work"
  }
 };
-  var m = /\/(gate|core|install-argocd-plugin|install|upgrade|observe-k8s|cli|clearance-api|evidence|provider-protocol|sync|core\/binary-api|gate\/argo-agent|install-openshift)(\/(index\.html)?)?$/.exec(location.pathname);
+  var m = /\/(gate|core|install-argocd-plugin|install|upgrade|observe-k8s|cli|clearance-api|evidence|provider-protocol|sync|core\/binary-api|gate\/argo-agent|install-openshift|install-argocd-plugin\/sidecar)(\/(index\.html)?)?$/.exec(location.pathname);
   if (!m || !location.hash) return;
   var dest = (MAP[m[1]] || {})[decodeURIComponent(location.hash.slice(1))];
   if (!dest) return;
