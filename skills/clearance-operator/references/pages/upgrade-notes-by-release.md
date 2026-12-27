@@ -11,6 +11,17 @@ This page is about install, which puts Clearance in place with charts, images, u
 Upgrading from an older release? Read the notes in between first: [0.76.0 to 0.77.0](https://docs.clearancehq.dev/upgrade/notes-0-76-to-0-77.md), and before that
 [0.69.1 to 0.75.0](https://docs.clearancehq.dev/upgrade/notes-0-69-to-0-75.md). From 0.75.0 every install must name its product domain.
 
+## 0.81.0: a network policy with an empty address list is refused {#empty-address-lists}
+
+This is for an install of `clearance-argocd-agent`, `clearance-observe-k8s` or `clearance-observe-aws` that sets
+`networkPolicy.enabled: true` and leaves one of the policy's address lists empty. Until now such a rule allowed **every** address, so
+the policy did less than its name says. From 0.81.0 the chart does not render, and the message names the list.
+
+- **Before you upgrade**, set the lists: [what each one is for, and how to find the addresses](https://docs.clearancehq.dev/install/values-workloads.md#the-other-charts-egress-to-the-core).
+  `[0.0.0.0/0]` keeps what you have now.
+- A list that is too narrow cuts the pod off. After the upgrade, look at the pod's log for connections that time out.
+- An upgrade that is refused changes nothing: the release you have keeps running.
+
 ## 0.78.0: the chart's database outlives the release
 
 This is for an install with `cnpg.enabled: true`. From 0.78.0 an uninstall, `cnpg.enabled` set back to `false`, an Argo CD

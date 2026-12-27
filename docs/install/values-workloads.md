@@ -102,13 +102,18 @@ for the steps and [The evidence ledger](../core/ledger.md#the-evidence-ledger-c-
 
 The agent chart (`clearance-argocd-agent`), `clearance-observe-k8s` and `clearance-observe-aws` each have an optional
 NetworkPolicy (`networkPolicy.enabled`, off by default) whose last egress rule lets the pod reach the core and the api. Three
-values build that rule:
+values build that rule.
+
+With the policy on, the chart refuses an empty address or port list, because a NetworkPolicy rule without addresses allows every
+address, and one without ports every port. `[0.0.0.0/0]` allows every IPv4 address, if that is what you want.
 
 | Value | Meaning |
 |---|---|
+| `networkPolicy.apiServerCIDRs` | The agent and `clearance-observe-k8s` only: the API server's addresses, which the pod reads the cluster through. They are the addresses behind the `kubernetes` Service, not its ClusterIP: `kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes`. |
+| `networkPolicy.controlPlaneCIDRs` | `clearance-observe-k8s` only: the addresses that may call the audit webhook and the probe port, so the control plane nodes (`kubectl get nodes -o wide`). With a managed control plane your provider names them. |
 | `networkPolicy.clearanceCIDRs` | `ipBlock` peers. With the core in the same cluster they must cover the core's and the api's **pod** addresses (the cluster's pod CIDR, or a narrower range), not a Service ClusterIP. With the core reached from outside the cluster, its addresses (the ingress or load balancer). |
 | `networkPolicy.clearancePorts` | Default `[80, 443]`. With the core in the same cluster, the core's and the api's **container** ports (8080 with the `clearance` chart, or its `tls.port` with TLS on), not the Service ports. From outside, the ingress or Service ports. |
-| `networkPolicy.clearancePeers` | Default `[]`. NetworkPolicy peers added to the same rule, each a `namespaceSelector`, a `podSelector` or both (an `ipBlock` is refused by the schema: addresses go in `clearanceCIDRs`). They select the core and api pods by label, so no address has to be known. Empty, the policy renders as before. |
+| `networkPolicy.clearancePeers` | Default `[]`. NetworkPolicy peers added to the same rule, each a `namespaceSelector`, a `podSelector` or both (an `ipBlock` is refused by the schema: addresses go in `clearanceCIDRs`). They select the core and api pods by label, so no address has to be known. One of `clearanceCIDRs` and `clearancePeers` is needed. |
 
 `clearance-observe-k8s` also has an opt-in metrics listener ([observe-k8s.md](../observe-k8s/collector.md#metrics)):
 
