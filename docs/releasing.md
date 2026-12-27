@@ -36,6 +36,7 @@ A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.y
    `git fetch origin && git tag -m vX.Y.Z vX.Y.Z <sha> && git push origin vX.Y.Z`. Give the full sha. A clone that is set to
    sign tags (`tag.gpgSign`) needs the message (`-m`) and stops without it. The workflow `image-licenses` must be green too,
    on that commit or on the last one that touched its paths: it builds every image and is not a required check.
+   To run it by hand on `main`: `gh workflow run image-licenses.yaml`.
 3. The workflow checks that the tag, `VERSION` and the changelog section agree, that no entry is left in `changes/`,
    and that the commit is on `main`. The
    GitHub Release becomes the latest release.

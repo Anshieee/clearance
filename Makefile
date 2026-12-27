@@ -35,6 +35,7 @@ docs-check:
 	python3 tools/docs/diagrams_test.py
 	python3 tools/docs/check_pages_test.py
 	python3 tools/docs/check_pages.py
+	python3 tools/docs/split_reference.py anchors --check   # the old-link map; reads old commits, so it needs a full clone
 	python3 tools/docs/check_home_test.py
 	python3 tools/docs/check_home.py
 	python3 tools/docs/check_follow_test.py

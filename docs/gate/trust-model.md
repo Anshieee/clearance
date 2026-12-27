@@ -147,7 +147,7 @@ confirmed more than 24 hours ago.
 
 The agent counts the feeds it refuses because no trusted key signed them ([its metrics](#the-agents-metrics)).
 `clearance-cmp doctor` warns when no trusted key is set, and fails when the core signs with a key that is not trusted.
-The order to turn it on is in [upgrade.md](../upgrade/notes-by-release.md#0770-trusted-keys-for-argo-cd).
+The order to turn it on is in [upgrade.md](../upgrade/notes-0-76-to-0-77.md#0770-trusted-keys-for-argo-cd).
 
 ### The agent's metrics
 
