@@ -50,9 +50,9 @@ never move or reuse the tag.
 ## The docs site after a release
 
 The published site names the release that GitHub marks as **latest**, in the install and upgrade commands and in the
-links to `contract/` and `schemas/`. `docs-release.yaml` compares the two when the release workflow ends and once an
-hour, and publishes the site again when they differ. To do it at once, run it by hand:
-`gh workflow run docs-release.yaml`. The release the site names is in
+links to `contract/` and `schemas/`. `docs-release.yaml` compares the two and publishes the site again when they differ.
+The last job of the release workflow (`docs-site`) starts it, and it runs once an hour. If `docs-site` failed, the
+release is still good; to do it at once, run it by hand: `gh workflow run docs-release.yaml`. The release the site names is in
 [release.txt](https://docs.clearancehq.dev/release.txt).
 
 - A patch release from a line is not marked latest by the workflow. If it should be what a new user installs, mark it
