@@ -64,7 +64,8 @@ Considered:
 6. **A person decides in the core,** with their own sign-in or through a configured delegate, as for a change. The approver
    is in the `owner` group of the agent's definition; an agent with no owner, or an empty group, gets a refusal and no
    request. Automation cannot approve, and an admin outside the group cannot either. One approver is enough; a second one can
-   be added later without a change to what is written here.
+   be added later without a change to what is written here. The core lists the requests that wait for a person, for those who
+   may answer them. An approver therefore does not need the number, which a gateway may drop from its answer.
 7. **Not the person whose session it is, where the core knows that person.** In the native profile it is the principal of the
    session. When that is a workload, there is no such person to compare. A standard gateway names the agent and nobody else.
    In both of these cases the approval counts, and the record says that the approver could not be compared.
