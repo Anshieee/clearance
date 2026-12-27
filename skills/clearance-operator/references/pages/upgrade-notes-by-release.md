@@ -43,7 +43,9 @@ observer rule. In the rules that ship with Clearance the largest rise was from 4
 
 Check with the new release before you upgrade:
 
-- **Policy bundle.** Run [`clearance policy check`](https://docs.clearancehq.dev/cli/commands.md#clearance-policy-check-beta) of the release you go to. It
+- **Policy bundle.** Releases 0.78 to 0.80 do not have this command: to go to one of them, use the check in
+  [that release's own copy of this page](https://github.com/jfillman/clearance/blob/v0.79.0/docs/upgrade/notes-by-release.md).
+  To go to a later one, run [`clearance policy check`](https://docs.clearancehq.dev/cli/commands.md#clearance-policy-check-beta) of the release you go to. It
   reads files only. The release image has the command (the files must be readable by every user):
 
   ```

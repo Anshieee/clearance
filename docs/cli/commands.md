@@ -218,7 +218,8 @@ ok   example version 1 digest a50e958b... (policy-bundle.json)
 
 A rule whose worst-case cost is over the limit is refused, so the second line shows how near a bundle is to it. The variables and
 argument checks of a bundle have no such estimate: the core stops them while they run. A refusal prints `FAIL` and the core's own
-message. Exit codes: 0 the core would accept the bundles; 1 it would refuse them, or a source is missing; 2 wrong usage.
+message. Exit codes: 0 the core would accept the bundles; 1 it would refuse them, or a source is missing; 2 wrong usage. With
+`--without-sources`, 0 means only that what was checked is accepted: in CI, give the sources.
 
 ## `clearance kinds fmt`, `clearance kinds explain --table` (beta) and `clearance gate init` (experimental)
 
