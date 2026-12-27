@@ -18,6 +18,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -163,9 +164,10 @@ func call(m reflect.Value) (any, error) {
 	return res[0].Interface(), err
 }
 
+// names says whether err names one of fields, in quotes as the client writes it: the bare word can be part of the operation's.
 func names(err error, fields []string) bool {
 	for _, f := range fields {
-		if strings.Contains(err.Error(), f) {
+		if strings.Contains(err.Error(), strconv.Quote(f)) {
 			return true
 		}
 	}

@@ -74,6 +74,11 @@ def missing(want, got, path: str = "") -> str:
     return "" if want == got and type(want) is type(got) else f"{path} is {got!r}, not {want!r}"
 
 
+def names(error: Exception, fields: list[str]) -> bool:
+    """Whether the error names one of the fields, in quotes as the client writes it: the bare word can be part of another."""
+    return any(repr(f) in str(error) for f in fields)
+
+
 def main(cases_file: str) -> int:
     with open(cases_file, encoding="utf-8") as f:
         doc = json.load(f)
@@ -98,7 +103,7 @@ def main(cases_file: str) -> int:
             case = hits[0]
             if strict and case["added"]:
                 refused += 1
-                if not isinstance(error, cc.BadResponse) or not any(f in str(error) for f in case["added"]):
+                if not isinstance(error, cc.BadResponse) or not names(error, case["added"]):
                     failed.append(f"{where}: want a refusal that names one of {case['added']}, got {error!r}")
             elif error is not None:
                 failed.append(f"{where}: {error!r}")

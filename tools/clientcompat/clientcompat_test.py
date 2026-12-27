@@ -58,6 +58,46 @@ class Compat(unittest.TestCase):
             self.run_with(lambda s: (s["GateApproval"]["properties"].pop("person"),
                                      s["GateApproval"]["required"].remove("person")))
 
+    def test_a_promise_in_one_part_of_an_allof_counts(self):
+        # as in clearChange: GateChange, and a second part with a required list of its own
+        one, two = ({"type": "object", "properties": {f: {}}, "required": [f]} for f in ("task_id", "audit_seq"))
+        c = answers.Contract({"info": {"version": "1.0.0"}})
+        self.assertEqual(c.flat({"allOf": [one, two]})["required"], ["task_id", "audit_seq"])
+        with self.assertRaisesRegex(SystemExit, "promises .*task_id"):
+            answers.known(c, {"allOf": [one, two]}, {"audit_seq": 7}, set(), "clearChange")
+
+    def test_a_refusal_must_name_the_field(self):
+        self.assertTrue(python_client.names(ValueError("evaluate: unknown field 'at'"), ["at"]))
+        self.assertFalse(python_client.names(ValueError("evaluate: a response that cannot be read"), ["at"]))
+
+    def test_releases_before_this_checkout(self):
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*args):
+                subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                                "-c", "tag.gpgsign=false", *args], check=True, capture_output=True)
+
+            def release(tag):
+                git("commit", "--allow-empty", "-m", tag)
+                git("tag", tag)
+
+            def releases():
+                return subprocess.run([str(HERE / "releases.sh"), repo], text=True, capture_output=True, check=True).stdout.split()
+
+            git("init", "-b", "main")
+            for tag in ("v0.9.0", "v0.10.0"):
+                release(tag)
+            git("branch", "patches")
+            git("commit", "--allow-empty", "-m", "work")
+            git("branch", "before")
+            release("v0.11.0")
+            self.assertEqual(releases(), ["v0.10.0", "v0.9.0"])  # HEAD is v0.11.0 itself
+            git("checkout", "patches")
+            release("v0.10.1")
+            git("commit", "--allow-empty", "-m", "the next patch")
+            self.assertEqual(releases(), ["v0.10.1", "v0.10.0", "v0.9.0"])  # not v0.11.0
+            git("checkout", "before")
+            self.assertEqual(releases(), ["v0.10.1", "v0.10.0", "v0.9.0"])  # with the patch from the other branch
+
     def test_every_optional_field_is_in_the_answer(self):
         case = next(c for c in answers.cases(CONTRACT, CONTRACT)["cases"] if c["op"] == "clearChange")
         approvals = case["answer"]["approvals"]

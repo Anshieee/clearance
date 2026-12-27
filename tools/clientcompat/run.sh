@@ -6,7 +6,7 @@
 #   default mode   the answer is read, and every field that the release's own contract names is right
 #   strict mode    an answer with a field the release does not know is refused, and the error names the field
 #
-#   tools/clientcompat/run.sh [vX.Y.Z...]   default: the last two releases whose tag does not contain HEAD
+#   tools/clientcompat/run.sh [vX.Y.Z...]   default: the last two releases before HEAD (releases.sh)
 #
 # A release of another major contract revision is skipped: the promise does not cover it. When every release was skipped, the
 # check says so in a warning. Needs git with the release tags, go, python3 and curl.
@@ -35,7 +35,7 @@ if [ $# -gt 0 ]; then wanted=$# tags=$*
 else
   # A release that was not published, or not yet, has a tag and no files: the one before it is taken then, as in chart.yaml.
   wanted=2
-  tags=$(git -C "$root" tag -l 'v*' --no-contains HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV | head -4)
+  tags=$("$here/releases.sh" "$root" | sed -n 1,4p)
 fi
 now=$(revision "$root/$contract")
 

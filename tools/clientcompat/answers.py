@@ -52,7 +52,8 @@ class Contract:
             for part in schema["allOf"]:
                 part = self.flat(part)
                 props = {**out.get("properties", {}), **part.get("properties", {})}
-                out = {**out, **part, "properties": props}
+                required = list(dict.fromkeys(out.get("required", []) + part.get("required", [])))
+                out = {**out, **part, "properties": props, "required": required}
             return out
         return schema
 
