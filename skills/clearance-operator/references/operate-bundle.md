@@ -67,7 +67,7 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    placeholders filled in. It names the same domain for the sidecar (`CLEARANCE_PRODUCT_DOMAIN: clearancehq.dev`,
    `CLEARANCE_DOMAIN_STEP: "3"`, a new install's step). The script then runs `clearance-cmp doctor` in the sidecar; it ends `0 fail`, and warns
    about the two things a laptop does not have: `https` to the core and a private network namespace for render steps
-   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first)).
+   (see [the guide](https://docs.clearancehq.dev/install-argocd-plugin/doctor.md#run-doctor-first)).
 5. **One protected Application.** `guestbook`, from Argo CD's public example repository, opts in with
    `spec.source.plugin.name: clearance` and says it is the `prod` environment. Nothing else about it changes.
 6. **Held.** The plugin renders the Application, hashes the tree and registers it with the core. A tree nobody has
@@ -811,7 +811,7 @@ add paths and kinds to higher tiers, raise the people required, or shorten the T
 Clearing a tier 3 change takes two people, and the command line tool then asks each of them to confirm on a terminal.
 
 **Who is "outside".** The second person of a tier 3 change must be in one of the outside groups. Whoever installs Clearance
-names those groups for the whole install, in `vocabulary.gateOutsideGroups`
+names those groups for the whole install, in `gate.outsideGroups`
 ([the setting](https://docs.clearancehq.dev/install/settings/gate.md)). A repository's `clearance.yaml` cannot name them; it can only ask for
 more people. The list is empty by default, and then nobody can clear a tier 3 change.
 [How the gate decides who clears](https://docs.clearancehq.dev/gate/design.md#who-clears-and-how) has the rest.
@@ -1253,7 +1253,8 @@ STEPS
    https://docs.clearancehq.dev/install/chart.md, https://docs.clearancehq.dev/install/values.md,
    https://docs.clearancehq.dev/install/values-workloads.md, https://docs.clearancehq.dev/verify-images.md,
    https://docs.clearancehq.dev/quickstart-kind.md, https://docs.clearancehq.dev/product-domain.md and,
-   for shape A, https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md and
+   for shape A, https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md,
+   https://docs.clearancehq.dev/install-argocd-plugin/doctor.md and
    https://docs.clearancehq.dev/install-argocd-plugin/settings.md. For shape A also read, at the release
    tag, https://raw.githubusercontent.com/jfillman/clearance/{{ clearance_tag }}/hack/quickstart-kind.sh and
    https://raw.githubusercontent.com/jfillman/clearance/{{ clearance_tag }}/docs/examples/argo-cd-repo-server-values.yaml.
@@ -1316,7 +1317,7 @@ STEPS
        https://argoproj.github.io/argo-helm --version <the script's ARGOCD_CHART default> with the script's
        --set flags) and show the cluster-scoped objects (R2) and images (R7); then install with
        --create-namespace --wait --timeout 8m.
-       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin/sidecar.md shows): it must end "0 fail".
+       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin/doctor.md shows): it must end "0 fail".
        Warnings about https to the core and the network-namespace sandbox are expected on a laptop.
    4.4 One protected Application: the script's guestbook Application (plugin clearance, env prod) exactly.
    4.5 Check that it is held, as the script does: the Application's operation message is "waiting for
@@ -1375,7 +1376,7 @@ Each step follows a page of these docs or the quickstart script at the release t
 | Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](https://docs.clearancehq.dev/install/chart.md#install) |
 | The `cosign verify` identity and issuer | [Verifying images](https://docs.clearancehq.dev/verify-images.md#online); every image and chart of a release is signed with it |
 | The stand-in issuer, the core's values, Argo CD and its chart version, the guestbook Application, held, cleared, synced | [The quickstart](https://docs.clearancehq.dev/quickstart-kind.md) and `hack/quickstart-kind.sh` |
-| The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
+| The plugin sidecar values and `doctor` | [The sidecar](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#the-sidecar), [`doctor`](https://docs.clearancehq.dev/install-argocd-plugin/doctor.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
 | `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](https://docs.clearancehq.dev/install/chart.md#install)) |
 
 Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against
@@ -1692,13 +1693,23 @@ Full page: https://docs.clearancehq.dev/install-argocd-plugin.md
 
 ---
 
-# Argo CD plugin prerequisites, sidecar and doctor
+# Argo CD plugin prerequisites and sidecar
 
 Source: https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md (depth 3)
 
-Prerequisites for the clearance-cmp Argo CD plugin, adding its sidecar to the repo-server, and checking it with doctor.
+Prerequisites for the clearance-cmp Argo CD plugin, and adding its sidecar to the repo-server.
 
 Full page: https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md
+
+---
+
+# Checking the Argo CD plugin with doctor
+
+Source: https://docs.clearancehq.dev/install-argocd-plugin/doctor.md (depth 3)
+
+clearance-cmp doctor, the preflight of the Argo CD plugin: every check, when it fails, and a sample of its output.
+
+Full page: https://docs.clearancehq.dev/install-argocd-plugin/doctor.md
 
 ---
 
@@ -1776,9 +1787,19 @@ Full page: https://docs.clearancehq.dev/upgrade/restore-and-recover.md
 
 Source: https://docs.clearancehq.dev/upgrade/notes-by-release.md (depth 3)
 
-What each Clearance release from 0.76.0 changes for an upgrader, and what to do before and after upgrading.
+What each Clearance release from 0.78.0 changes for an upgrader, and what to do before and after upgrading.
 
 Full page: https://docs.clearancehq.dev/upgrade/notes-by-release.md
+
+---
+
+# Upgrade notes for 0.76.0 to 0.77.0
+
+Source: https://docs.clearancehq.dev/upgrade/notes-0-76-to-0-77.md (depth 3)
+
+What the Clearance releases 0.76.0 to 0.77.0 change for an upgrader, and what to do before and after upgrading.
+
+Full page: https://docs.clearancehq.dev/upgrade/notes-0-76-to-0-77.md
 
 ---
 

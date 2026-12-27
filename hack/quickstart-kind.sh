@@ -11,7 +11,7 @@
 #
 # Environment (all optional):
 #   CLEARANCE_VERSION   the release to install, e.g. v0.68.0 (default: the latest GitHub release)
-#   ARGOCD_CHART        the argo-cd Helm chart version (default 10.11.7, which runs Argo CD v3.5.7: one of the four
+#   ARGOCD_CHART        the argo-cd Helm chart version (default 10.20.14, which runs Argo CD v3.6.7: one of the three
 #                       combinations CI tests, docs/install-argocd-plugin.md)
 #
 set -euo pipefail
@@ -21,7 +21,7 @@ ctx="kind-$cluster"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # The generated keys and values live in one directory of yours (mode 700), reused by a second run and removed by "cleanup".
 work="${XDG_STATE_HOME:-$HOME/.local/state}/clearance-quickstart-kind"
-argocd_chart="${ARGOCD_CHART:-10.11.7}"
+argocd_chart="${ARGOCD_CHART:-10.20.14}"
 ns_core=clearance
 ns_oidc=clearance-oidc
 ns_argo=argocd

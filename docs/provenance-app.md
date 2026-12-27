@@ -202,8 +202,8 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
 
   An ended change no longer counts once its application, cluster and kind (for a Terraform plan also its workspace) have a newer
   change that holds or is cleared. An older one that holds does count. A waiting deployment is answered the moment its last change is
-  cleared, or the first one is denied or expires. A change registered while it waits joins the wait; one registered after the
-  answer does not alter it, once GitHub has taken the answer.
+  cleared, or the first one is denied, expires or is superseded, also when that one is the remembered change of another commit. A change
+  registered while it waits joins the wait; one registered after the answer does not alter it, once GitHub has taken the answer.
 - **A clearance that has ended** (its [horizon](core/tokens.md#nonce-replay-and-a-new-head): 7 days after the change was cleared, by default) does not
   approve a deployment when Clearance knows that another version runs on the change's application, environment and cluster. The run is **rejected**:
   push a new commit and have it cleared. The version that runs stays deployable, so its workflow can be run again at any time. What runs is known from the
@@ -218,7 +218,7 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
 - **An expired change** stays expired when the same commit is registered again. Push a new commit.
 - **Delivery**: a waiting deployment is kept on one of its changes (`deployments`), one for each request; an answer stays
   undelivered until GitHub takes it, retried on every poke and every 60 seconds, so a GitHub outage or a restart loses nothing. An approval is judged again each time
-  before it is sent. When the rule no longer gives it, it is withdrawn, with a `deploy.request` record: the run is rejected, or it waits for the
+  before it is sent, and when it stands on other changes by then, its comment and its records name those. When the rule no longer gives it, it is withdrawn, with a `deploy.request` record: the run is rejected, or it waits for the
   change that holds.
 - **A run that is run again** has the same run id, and GitHub asks again with a new deployment id. It is a request of its own, judged on
   the changes as they are then. Earlier requests of that run and environment that were not yet answered on GitHub are closed, with a
