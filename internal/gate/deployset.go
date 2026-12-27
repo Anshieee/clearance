@@ -31,7 +31,7 @@ type deployTarget struct {
 // target the commit was registered for (a plan's change is found by its workspace and digest only). One that holds rejects: a deployment waits only
 // on changes of its own commit, whose clearing wakes it.
 func (t deployTarget) answer(now time.Time) string {
-	if t.link != nil && (t.State != StateCleared || !(ends(t.Change).After(now) || t.runs) || t.elsewhere()) {
+	if t.link != nil && (t.State != StateCleared || (!ends(t.Change).After(now) && !t.runs) || t.elsewhere()) {
 		return "rejected"
 	}
 	if t.past {
