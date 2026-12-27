@@ -189,7 +189,7 @@ projected service-account token (audience `clearance`) and nothing else, and is 
 The Job is in sync wave `-1000000000`, so Argo CD starts the application's own PreSync hooks (Helm's `pre-install` and `pre-upgrade`
 hooks too) after it has ended. A hook in a still lower wave would run before the Job: give no hook such a wave.
 
-What the Job itself needs must therefore be in the namespace before the sync: the CA ConfigMap, when one is set, a NetworkPolicy that
+What the Job itself needs must be in the namespace before the sync: the CA ConfigMap, when one is set, a NetworkPolicy that
 lets it reach the core, and the pull secret for its image. A PreSync hook of the application cannot create them: the Job would wait
 for them until its deadline, and the sync would then fail.
 
