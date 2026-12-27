@@ -34,7 +34,8 @@ nav:
           - Break-glass, support bundle, sizing and uninstall on OpenShift: install-openshift/operating.md
       - Installing the Argo CD plugin:
           - The Argo CD plugin guide, overview: install-argocd-plugin.md
-          - Argo CD plugin prerequisites, sidecar and doctor: install-argocd-plugin/sidecar.md
+          - Argo CD plugin prerequisites and sidecar: install-argocd-plugin/sidecar.md
+          - Checking the Argo CD plugin with doctor: install-argocd-plugin/doctor.md
           - Argo CD plugin settings and render limits: install-argocd-plugin/settings.md
           - Argo CD plugin metrics, gating and upgrades: install-argocd-plugin/operating.md
           - Argo CD plugin troubleshooting and error codes: install-argocd-plugin/troubleshooting.md

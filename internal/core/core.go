@@ -121,8 +121,10 @@
 //	_INTERVAL, _MAX_BACKOFF       the sync sender (C-26, syncsend.FromEnv, docs/sync.md): off unless CLEARANCE_SYNC_SEND=true
 //	CLEARANCE_SYNC_RECEIVE, CLEARANCE_SYNC_MAX_ENTRIES, CLEARANCE_SYNC_MAX_BODY, CLEARANCE_SYNC_MAX_RECORDS,
 //	CLEARANCE_SYNC_MAX_STREAM_BODY, CLEARANCE_SYNC_RATE, CLEARANCE_SYNC_MAX_QUEUE,
-//	CLEARANCE_SYNC_REFUSAL_INTERVAL, CLEARANCE_SYNC_WITNESS_KEYS_FILE, CLEARANCE_SYNC_WITNESS_MIN  the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries and the mirrored-stream routes (C-25), off unless
-//	                              CLEARANCE_SYNC_RECEIVE=true; it needs a provider with routes ["sync.entries"] or CLEARANCE_ADMINS
+//	CLEARANCE_SYNC_REFUSAL_INTERVAL, CLEARANCE_SYNC_WITNESS_KEYS_FILE, CLEARANCE_SYNC_WITNESS_MIN,
+//	CLEARANCE_SYNC_REGISTRARS     the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries and
+//	                              the mirrored-stream routes (C-25), off unless CLEARANCE_SYNC_RECEIVE=true; it needs a
+//	                              provider with routes ["sync.entries"], CLEARANCE_ADMINS or CLEARANCE_SYNC_REGISTRARS
 //	CLEARANCE_MODE                standard (default) or hosted-recorder (C-21): a validated preset. hosted-recorder refuses to start
 //	                              without the ledger, with a file log key, without CLEARANCE_SYNC_RECEIVE=true, under
 //	                              --insecure-dev-auth or with a signing key; the clearance token routes answer 501 not-in-this-mode
@@ -692,9 +694,10 @@ type Core struct {
 }
 
 // checkSyncReceive refuses a receiver that would be open or that nobody could use (docs/sync.md): writes are never public.
-// It needs at least one way in: a registered appender (a provider whose routes list sync.entries) or an admin principal
-// (CLEARANCE_ADMINS), who is how a new receiver is bootstrapped; with neither, no one could ever use it. And it never runs
-// under the dev authenticator (`--insecure-dev-auth`), where every bearer token is a principal.
+// It needs at least one way in: a registered appender (a provider whose routes list sync.entries) or somebody who
+// registers streams (CLEARANCE_ADMINS or CLEARANCE_SYNC_REGISTRARS), who is how a new receiver is bootstrapped; with
+// neither, no one could ever use it. And it never runs under the dev authenticator (`--insecure-dev-auth`), where every
+// bearer token is a principal.
 func (c Config) checkSyncReceive() error {
 	if c.SyncReceive == nil {
 		return nil
@@ -707,11 +710,11 @@ func (c Config) checkSyncReceive() error {
 			return nil
 		}
 	}
-	if len(c.Gate.Admins) > 0 {
+	if len(c.Gate.Admins) > 0 || len(c.SyncReceive.Registrars) > 0 {
 		return nil
 	}
 	return errors.New("core: CLEARANCE_SYNC_RECEIVE needs a provider with routes [\"sync.entries\"] in CLEARANCE_PROVIDERS or a principal " +
-		"in CLEARANCE_ADMINS: with neither, no one could use the receiver")
+		"in CLEARANCE_ADMINS or CLEARANCE_SYNC_REGISTRARS: with none of them, no one could use the receiver")
 }
 
 // The deployment modes (CLEARANCE_MODE).

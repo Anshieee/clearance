@@ -16,7 +16,7 @@ func receiveFullEnv(t *testing.T) map[string]bool {
 	t.Helper()
 	objs := render(t, append([]string{"-f", valuesFile("full-values.yaml"), "--set", "sync.receive.limits.maxEntries=50",
 		"--set", "sync.receive.limits.maxBodyBytes=65536", "--set", "sync.receive.limits.maxRecords=50", "--set", "sync.receive.limits.maxStreamBodyBytes=1048576", "--set", "sync.receive.rate.requestsPerSecond=5", "--set", "sync.receive.rate.bytesPerSecond=1000",
-		"--set", "sync.receive.maxQueue=4", "--set", "sync.receive.refusalInterval=10m", "--set", "admins={user:admin}",
+		"--set", "sync.receive.maxQueue=4", "--set", "sync.receive.refusalInterval=10m", "--set", "admins={user:admin}", "--set", "sync.receive.registrars={ops/provisioner}",
 		"--set", "sync.receive.witness.keys=example+00000000+AAAA", "--set", "sync.receive.witness.min=1"}, receiveSet[:2]...)...)
 	out := map[string]bool{}
 	for k := range env(container(t, find(objs, "Deployment", "t-clearance-core"))) {
@@ -93,6 +93,10 @@ func TestSyncReceiverRefusals(t *testing.T) {
 		"a provider that is no appender": {[]string{"--set", "sync.receive.enabled=true",
 			"--set-json", `providers=[{"name":"gw","version":"1","principals":["a/b"]}]`}, "no one could use"},
 		"a fractional record limit":          {append(append([]string{}, receiveSet...), "--set-json", "sync.receive.limits.maxRecords=2.7"), "sync.receive.limits.maxRecords"},
+		"registrars with the receiver off":   {[]string{"--set", "sync.receive.registrars={ops/provisioner}"}, "sync.receive.enabled"},
+		"a registrar that is everybody":      {append(append([]string{}, receiveSet...), "--set-json", `sync.receive.registrars=["*"]`), "wildcards only"},
+		"two wildcards":                      {append(append([]string{}, receiveSet...), "--set-json", `sync.receive.registrars=["ops/a","**"]`), "wildcards only"},
+		"a wildcard with a set":              {append(append([]string{}, receiveSet...), "--set-json", `sync.receive.registrars=["[!x]*"]`), "wildcards only"},
 		"half a rate":                        {append(append([]string{}, receiveSet...), "--set", "sync.receive.rate.requestsPerSecond=5"), "together"},
 		"witness keys with the receiver off": {[]string{"--set", "sync.receive.witness.keys=example+00000000+AAAA"}, "sync.receive.enabled"},
 		"a witness minimum with no keys":     {append(append([]string{}, receiveSet...), "--set", "sync.receive.witness.min=2"), "witness.keys"},
@@ -108,7 +112,21 @@ func TestSyncReceiverRefusals(t *testing.T) {
 		})
 	}
 	// An admin alone is a way in: a new receiver is bootstrapped by it.
-	render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "sync.receive.enabled=true", "--set", "admins={user:admin}")
+	admin := render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "sync.receive.enabled=true", "--set", "admins={user:admin}")
+	if _, ok := env(container(t, find(admin, "Deployment", "t-clearance-core")))["CLEARANCE_SYNC_REGISTRARS"]; ok {
+		t.Error("CLEARANCE_SYNC_REGISTRARS is rendered without registrars")
+	}
+	// So is a registrar, and only the core gets the list.
+	reg := render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "sync.receive.enabled=true",
+		"--set-json", `sync.receive.registrars=["ops/provisioner","ops/[ab]*"]`)
+	if v := env(container(t, find(reg, "Deployment", "t-clearance-core")))["CLEARANCE_SYNC_REGISTRARS"]; v != "ops/provisioner,ops/[ab]*" {
+		t.Errorf("CLEARANCE_SYNC_REGISTRARS %q", v)
+	}
+	if api := find(reg, "Deployment", "t-clearance-api"); api != nil {
+		if _, ok := env(container(t, api))["CLEARANCE_SYNC_REGISTRARS"]; ok {
+			t.Error("clearance-api gets the registrars")
+		}
+	}
 }
 
 // With witness keys the core gets the keys file from a ConfigMap, the minimum, and a pod annotation that restarts it on a change;
