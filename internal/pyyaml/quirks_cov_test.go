@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -243,6 +244,25 @@ func TestSafeLoadStreamBoundsTheWholeText(t *testing.T) {
 	}
 	if _, err := SafeLoadStream("a: 1\n---\na: ["); kind(err) != "YAMLError" {
 		t.Errorf("a later document that does not parse: %v", err)
+	}
+}
+
+// Merge keys can repeat a mapping many times without building it. That counts too, also when the mapping is empty.
+func TestMergeKeysAreBounded(t *testing.T) {
+	nest := func(inner string, levels int) string {
+		for i := range levels {
+			a := "l" + strconv.Itoa(i)
+			inner = "{<<: [&" + a + " " + inner + strings.Repeat(", *"+a, 9) + "]}"
+		}
+		return inner
+	}
+	for _, inner := range []string{"{}", "{k: 1}"} {
+		if v, err := SafeLoad(nest(inner, 3)); err != nil {
+			t.Errorf("%s merged a thousand times: %v %v", inner, v, err)
+		}
+		if _, err := SafeLoad(nest(inner, 40)); kind(err) != "ValueError" {
+			t.Errorf("%s in forty levels: %v", inner, err)
+		}
 	}
 }
 

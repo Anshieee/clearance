@@ -97,7 +97,9 @@ func SafeLoad(text string) (any, error) {
 	return c.construct(&doc, 0)
 }
 
-type constructor struct{ nodes, max int }
+// constructor counts what it builds (nodes) and, apart from that, what merge keys bring together (merged): neither may
+// pass max.
+type constructor struct{ nodes, merged, max int }
 
 func (c *constructor) construct(n *yaml.Node, depth int) (any, error) {
 	c.nodes++
@@ -186,6 +188,10 @@ func isMerge(k *yaml.Node) bool {
 func (c *constructor) flatten(n *yaml.Node, depth int) ([]*yaml.Node, error) {
 	if depth > 256 {
 		return nil, &ValueError{Msg: "merge nested too deeply"}
+	}
+	// Every mapping that is merged counts, also an empty one, and so does each of its pairs: aliases can repeat them.
+	if c.merged += 1 + len(n.Content)/2; c.merged > c.max {
+		return nil, &ValueError{Msg: "document too large"}
 	}
 	var merge, own []*yaml.Node
 	for i := 0; i+1 < len(n.Content); i += 2 {
