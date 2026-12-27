@@ -77,6 +77,47 @@ func (v view) commitChanges(repo, head string) []store.CommitChange {
 	return out
 }
 
+func (s *Store) HoldingLinkedTo(ctx context.Context, changeID string) ([]store.CommitEnv, error) {
+	v, err := s.view()
+	if err != nil {
+		return nil, err
+	}
+	return v.holdingLinkedTo(changeID), nil
+}
+
+func (t *tx) HoldingLinkedTo(ctx context.Context, changeID string) ([]store.CommitEnv, error) {
+	v, err := t.view()
+	if err != nil {
+		return nil, err
+	}
+	return v.holdingLinkedTo(changeID), nil
+}
+
+func (v view) holdingLinkedTo(changeID string) []store.CommitEnv {
+	linked := map[store.CommitEnv]bool{}
+	for _, l := range v.commits {
+		if l.ChangeID == changeID {
+			linked[store.CommitEnv{Repo: l.Repo, Head: l.Head, Env: l.Env}] = true
+		}
+	}
+	out := []store.CommitEnv{}
+	if len(linked) == 0 {
+		return out
+	}
+	for _, c := range v.changes {
+		k := store.CommitEnv{Repo: c.Repo, Head: c.Head, Env: c.Env}
+		if c.State == "holding" && linked[k] {
+			out = append(out, k)
+			delete(linked, k)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		return strings.Join([]string{a.Repo, a.Head, a.Env}, "\x00") < strings.Join([]string{b.Repo, b.Head, b.Env}, "\x00")
+	})
+	return out
+}
+
 func (s *Store) DeploymentRequests(ctx context.Context, repo string, runID int64, environment string) ([]store.DeploymentRequest, error) {
 	v, err := s.view()
 	if err != nil {

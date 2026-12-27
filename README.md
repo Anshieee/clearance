@@ -1,5 +1,7 @@
 # Clearance
 
+**Documentation: <https://docs.clearancehq.dev/>**
+
 Clearance is change assurance in the path of every change. It decides and records; it enforces nothing itself and
 is not a gateway. An AI agent gateway (Autopilot's) asks it for a decision before every tool call, model call, session
 open and spawn, and writes each outcome through it; a deployment gate's providers (the Argo CD sync, the GitHub App's
@@ -112,7 +114,9 @@ back to Autopilot in R-3 (decision of 2026-11-02: Clearance decides and records,
 
 ## Docs
 
-The TechDocs site is `mkdocs.yml` over `docs/` (home, the Go core, clearance-api, the deployment gate, the evidence
+The docs are published at <https://docs.clearancehq.dev/>, built from `docs/` in this repository.
+
+The same pages are a TechDocs site: `mkdocs.yml` over `docs/` (home, the Go core, clearance-api, the deployment gate, the evidence
 record, the provider protocol and `clearance conformance`, installing, the provenance App, the Traefik Hub adapter), readable by any
 TechDocs portal that points at this repository (`backstage.io/techdocs-ref: dir:.`). Preview locally with `pip install
 mkdocs-techdocs-core && mkdocs serve`.

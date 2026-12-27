@@ -1,16 +1,16 @@
 ---
-summary: "Prerequisites for the clearance-cmp Argo CD plugin, adding its sidecar to the repo-server, and checking it with doctor."
+summary: "Prerequisites for the clearance-cmp Argo CD plugin, and adding its sidecar to the repo-server."
 brief: >-
   The plugin runs as a sidecar of argocd-repo-server. This page lists what it needs (Argo CD 3.4 to 3.6 among it),
   shows the sidecar for the official argo-cd Helm chart, OpenShift GitOps, the Argo CD Operator and plain
-  manifests, covers the optional network namespace and running more than one repo-server, and ends with
-  clearance-cmp doctor, the preflight to run before any Application names the plugin.
+  manifests, and covers the optional network namespace and running more than one repo-server. The preflight to run
+  before any Application names the plugin, clearance-cmp doctor, has a page of its own.
 audience: [operate]
 depth: 3
 component: gate
 ---
 
-# Installing the Argo CD plugin: prerequisites, the sidecar and doctor
+# Installing the Argo CD plugin: prerequisites and the sidecar
 
 *Following along? Go back to [step 2](../start/follow-along.md#step-2).*
 
@@ -125,7 +125,7 @@ plugin runs is fenced in:
 1. [Prerequisites](#prerequisites)
 2. [The sidecar](#the-sidecar): Helm chart values, a patch of the plain manifests, [OpenShift GitOps](#on-openshift-gitops), or the [Argo CD Operator](#with-the-argo-cd-operator); [more than one
    repo-server](#more-than-one-repo-server-ha-optional) for HA
-3. [Run `doctor` first](#run-doctor-first)
+3. [Run `doctor` first](doctor.md#run-doctor-first)
 4. [Every setting](settings.md#every-setting), [last-known-good](settings.md#last-known-good-optional-off-by-default), and
    [metrics and alerts](operating.md#metrics-and-alerts-optional-off-by-default)
 5. [Gating one Application](operating.md#gating-one-application), by hand or from an ApplicationSet
@@ -139,7 +139,7 @@ plugin runs is fenced in:
 
 | You need | Detail |
 |---|---|
-| **Argo CD 3.4 to 3.6** | Tested on every change under **Argo CD v3.4.6, v3.5.0, v3.5.7 and v3.6.2**: CI installs the image with the official `argo-cd` chart (10.2.2, 10.3.2, 10.11.7 and 10.18.2) and [the example values](../examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](../gate/plugin.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.2.1 and kustomize v5.8.1, the versions Argo CD v3.5.0 runs, and the parity suite ([gate.md](../gate/render-any-source.md#the-parity-suite)) compared its render with the repo-server's own of every Application on 3.5.0 clusters; the conformance job checks that the plugin works under each version, not that its render matches that version's own Helm. A render differs between Helm majors (a `null` in a values file, for one), so on any minor other than 3.5 run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
+| **Argo CD 3.4 to 3.6** | Use at least the patch 3.4.19 on 3.4, 3.5.13 on 3.5, or 3.6.7 on 3.6: they fix two critical faults of Argo CD ([GHSA-43vj-mr2c-f2gw](https://github.com/argoproj/argo-cd/security/advisories/GHSA-43vj-mr2c-f2gw), [GHSA-32j2-vqvw-hj3m](https://github.com/argoproj/argo-cd/security/advisories/GHSA-32j2-vqvw-hj3m)). Tested on every change under **Argo CD v3.4.19, v3.5.13 and v3.6.7**: CI installs the image with the official `argo-cd` chart (10.2.2 and 10.11.7 with `global.image.tag` set to the patch, and 10.20.14) and [the example values](../examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](../gate/plugin.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.2.1 and kustomize v5.8.1: the Helm of Argo CD 3.5.13 with an older kustomize patch (it has 5.8.3), and another Helm than 3.4.19 (3.19.4) and 3.6.7 (4.3.3). The parity suite ([gate.md](../gate/render-any-source.md#the-parity-suite)) compared its render with the repo-server's own of every Application on 3.5.0 clusters, and has not been run on 3.5.13 yet; the conformance job checks that the plugin works under each version, not that its render matches that version's own Helm. A render differs between Helm majors (a `null` in a values file, for one), and between kustomize patches (5.8.2 changed how a `secretGenerator` merges a Secret's `stringData`), so on any version other than 3.5.0 run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
 | **A reachable Clearance core** | `CLEARANCE_URL`, an http(s) URL the repo-server pod can reach, ideally https terminated at a route. The core must run a release that has the deployment gate ([install.md](../install.md)). The core's `NetworkPolicy` (`networkPolicy.core.from`) must allow the repo-server's namespace, and your own egress rules must let the repo-server pod reach the core and the chart repositories. |
 | **A verifier token** | The plugin registers changes, which only a **verifier** may do ([core.md](../core/configuration.md#configuration), `CLEARANCE_VERIFIERS`). There is no secret to create: the plugin's identity is the **repo-server's service account**, and its credential is a *projected service-account token* with the audience `clearance` (the core's `CLEARANCE_AUDIENCE`), which the kubelet mints and rotates. The core authenticates it by TokenReview as `<namespace>/<serviceaccount>` ([install.md](../install/chart.md#install), "A caller's pod mounts its token"). So the one thing to do on the core is to list that principal as a verifier, for example `argocd/argocd-repo-server` (the chart names the account `<release>-repo-server`; the plain manifests `argocd-repo-server`). A repo-server on another cluster is a "foreign" caller: set `CLEARANCE_FOREIGN_ISSUER`, `_CLUSTER`, `_SERVICE_ACCOUNTS` and `_JWKS_URL` for one such cluster, or `CLEARANCE_FOREIGN_CLUSTERS` (chart `foreignClusters`) for several: the core trusts each cluster's issuer for only the service accounts that entry lists, and names the caller `<cluster>/<namespace>/<serviceaccount>`, for example `eks-prod/argocd-apps/argocd-apps-repo-server` ([core.md](../core/configuration.md#configuration)). |
 | **The gitops repository** | Argo CD fetches it as the plugin's source, with its own credentials. The sidecar mounts **no** repository credential. The AppProject's `sourceRepos` must list it as for any Application. |
@@ -319,13 +319,13 @@ For an Argo CD installed and managed by the community [Argo CD Operator](https:/
 ### With plain manifests or kustomize
 
 For the upstream `install.yaml` (the Deployment `argocd-repo-server` already has the `var-files` and `plugins` emptyDir
-volumes; checked against the v3.5.0 `manifests/install.yaml`, whose service account is `argocd-repo-server`), a strategic-merge patch adds the container and its two volumes. As a kustomize patch in the overlay that
+volumes; checked against the v3.6.7 `manifests/install.yaml`, whose service account is `argocd-repo-server`), a strategic-merge patch adds the container and its two volumes. As a kustomize patch in the overlay that
 includes the Argo CD manifests:
 
 ```yaml
 # kustomization.yaml
 resources:
-  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.5.0/manifests/install.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml
 patches:
   - path: repo-server-clearance-cmp.yaml
     target: {kind: Deployment, name: argocd-repo-server}
@@ -394,7 +394,7 @@ once. `doctor` reports which you have.
 
 The plugin runs in every repo-server pod, so running the repo-server with more than one replica needs nothing from
 Clearance: each replica's sidecar renders on its own. A working example for the `argo-cd` chart (checked against chart
-10.3.2, Argo CD v3.5.0) is [`docs/examples/argo-cd-repo-server-ha-values.yaml`](../examples/argo-cd-repo-server-ha-values.yaml):
+10.20.14, Argo CD v3.6.7) is [`docs/examples/argo-cd-repo-server-ha-values.yaml`](../examples/argo-cd-repo-server-ha-values.yaml):
 `repoServer.replicas: 2`, `repoServer.pdb` with `minAvailable: 1`, a preferred topology spread over nodes (a
 preference: see the file for requiring one replica per node),
 `terminationGracePeriodSeconds: 90`, and the sidecar exactly as above. It is opt in: add it to your own `argo-cd`
@@ -435,60 +435,4 @@ tests that a second replica with a cold cache and a replica restarted mid-write 
 sharing one cache directory are safe, that the tree cache is bounded and that a killed run's scratch is swept
 (`providers/argocd/cmp/ha_test.go`). A kind cluster running Argo CD with two repo-server replicas is not part of CI.
 
-## Run `doctor` first
-
-`clearance-cmp doctor` checks the settings and everything the plugin needs from its pod, **before** any Application
-names the plugin. It uses the process's own environment, so run it in the sidecar:
-
-```shell
-kubectl -n argocd exec deploy/argocd-repo-server -c clearance-cmp -- clearance-cmp doctor
-```
-
-(`kubectl exec` runs with the container's environment and its user, so it reads the token as the plugin does.) It
-prints one line per check, `ok`, `warn` or `fail`, and a `fix:` for the last two, and **exits 1 if any check fails**
-(0 otherwise; 2 for a usage error). It also runs anywhere else given the same environment variables, for example
-`docker run --env-file ... ghcr.io/jfillman/clearance-cmp:vX.Y.Z clearance-cmp doctor`.
-
-| Check | What it looks at | Fails when |
-|---|---|---|
-| `setting` | Every sidecar setting, with the same rules the plugin applies at start, **all problems at once**: `CLEARANCE_URL` present and an http(s) URL, the allow list's entries, the wait host alias and image, the durations, `CLEARANCE_CMP_NETNS`. The per-run `ARGOCD_APP_*` and `PARAM_*` variables are set by Argo CD for each render, so they are not required here (a set one is still checked). | any is missing or malformed |
-| `wait-image` | `CLEARANCE_WAIT_IMAGE` | (warns) unset: a held change gets no wait Job |
-| `token` | the token file exists, is readable, non-empty, one token. Its content is never printed. | missing, unreadable, empty |
-| `token` (mode) | not world-readable | (warns) world-readable: a projected token is `0644` unless the volume's `defaultMode` says otherwise |
-| `core` | `GET /healthz` on `CLEARANCE_URL` | unreachable, or not a Clearance core |
-| `core-tls` | plain http to a non-loopback host | (warns) |
-| `core-auth` | the core accepts the token: an authenticated **read** of a change that does not exist (`GET /v1/clearances/{id}`). 404 means accepted, 401 rejected. The call cannot change anything. It does not prove the principal is a *verifier* (the core checks that when the plugin registers a change), and says so. | 401 or 403, or the core errors |
-| `chart-repos` | the allow list is non-empty and every entry passes the canonical rules the plugin applies (`NormalizeRepo`); each normalised form is printed | empty, or an entry is not a repository URL (the plugin refuses to start with one); duplicates warn |
-| `cache` | `CLEARANCE_CMP_CACHE_DIR` can be created and written: one probe file, removed | not writable (a read-only root with no `/tmp` volume) |
-| `chart-cache` | on or off, its bounds (bytes, entries), and the free space of the volume holding the cache dir | (warns) the volume has less free space than the byte bound |
-| `render-cache` | on or off, its TTL, and the cleared-tree cache TTL | never |
-| `git`, `helm`, `kustomize` | present on `PATH`, with their versions printed | missing |
-| `netns` | the private network namespace: `on`, `off` (set so) or `unavailable` | `unavailable` while `CLEARANCE_CMP_NETNS=require`; otherwise `unavailable` warns |
-| `fs-sandbox` | the filesystem sandbox of the render steps (Landlock): `on`, `off` (set so) or `unavailable` | `unavailable` while `CLEARANCE_CMP_FS_SANDBOX=require`; otherwise `unavailable` warns |
-| `metrics` | off when `CLEARANCE_CMP_METRICS_DIR` is unset; otherwise the directory takes a probe file (removed) and a store already there reads. `CLEARANCE_CMP_METRICS_ADDR`, when set, is `host:port` | the directory is not writable; `CLEARANCE_CMP_METRICS_ADDR` is malformed or set without the directory. (warns) the store does not read (the next run starts it again) |
-| `render-limits` | the render limits in force; whether `CLEARANCE_CMP_MAX_RENDERS` x `CLEARANCE_CMP_RENDER_MAX_MEMORY` fits the container's memory limit (cgroup `memory.max`) | (warns) it does not fit; a malformed limit fails `setting` |
-| `argocd-version` | the Argo CD version in the build information of `argocd-cmp-server` (the repo-server's own binary, present only in the sidecar; read, never run) is 3.4 or later | older than 3.4 (OpenShift GitOps 1.20 and older); (warns) the version cannot be read |
-| `plugin-socket`, `cmp-server` | `/home/argocd/cmp-server/plugins` exists (`--plugin-dir` changes it) and `/var/run/argocd/argocd-cmp-server` is present | (warns) either is missing, which is normal outside the sidecar |
-
-`doctor` writes nothing except the probe files of the cache directory (and of the metrics directory, when set), registers no change, and prints no token.
-
-Sample, from a sidecar whose seccomp profile does not allow the namespace:
-
-```text
-ok    settings       every sidecar setting is present and well formed (...)
-ok    token          /var/run/secrets/tokens/clearance is non-empty and readable (mode 0440); its content is never printed
-ok    core           https://clearance.example.test is reachable (GET /healthz)
-ok    core-auth      the core accepted the token (an authenticated read of a change that does not exist answered 404). ...
-ok    chart-repos    https://git.example.test/platform/charts.git is allowed as https://git.example.test/platform/charts
-ok    cache          /tmp/clearance-cmp-cache is writable
-ok    git            /usr/bin/git git version 2.49.1
-ok    helm           /usr/local/bin/helm v4.2.1
-ok    kustomize      /usr/local/bin/kustomize v5.8.1
-warn  netns          unavailable: renders run WITHOUT a private network namespace (...)  fix: optional hardening: ...
-ok    fs-sandbox     on: render steps can read only the system directories, their source and their own scratch; the token is out of their reach (Landlock, mode try)
-ok    render-limits  wall 30s per render (slot wait included), per step CPU 30s, memory 512Mi, stdout 32Mi; scratch 512Mi per render; 4 renders at once; fits the container's memory limit of 2.5 GiB
-ok    metrics        off: CLEARANCE_CMP_METRICS_DIR is not set, runs record nothing (and nothing listens)
-ok    plugin-socket  /home/argocd/cmp-server/plugins exists (...)
-ok    cmp-server     /var/run/argocd/argocd-cmp-server is present
-doctor: 14 ok, 1 warn, 0 fail
-```
+Next, before any Application names the plugin: [run `doctor`](doctor.md#run-doctor-first).

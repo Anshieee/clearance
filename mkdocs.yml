@@ -34,7 +34,8 @@ nav:
           - Break-glass, support bundle, sizing and uninstall on OpenShift: install-openshift/operating.md
       - Installing the Argo CD plugin:
           - The Argo CD plugin guide, overview: install-argocd-plugin.md
-          - Argo CD plugin prerequisites, sidecar and doctor: install-argocd-plugin/sidecar.md
+          - Argo CD plugin prerequisites and sidecar: install-argocd-plugin/sidecar.md
+          - Checking the Argo CD plugin with doctor: install-argocd-plugin/doctor.md
           - Argo CD plugin settings and render limits: install-argocd-plugin/settings.md
           - Argo CD plugin metrics, gating and upgrades: install-argocd-plugin/operating.md
           - Argo CD plugin troubleshooting and error codes: install-argocd-plugin/troubleshooting.md
@@ -44,6 +45,7 @@ nav:
           - Renamed values and vocabulary settings: upgrade/settings-and-names.md
           - Restore and chain-suspect recovery: upgrade/restore-and-recover.md
           - Upgrade notes for each release: upgrade/notes-by-release.md
+          - Upgrade notes for 0.76.0 to 0.77.0: upgrade/notes-0-76-to-0-77.md
           - Upgrade notes for 0.69.1 to 0.75.0: upgrade/notes-0-69-to-0-75.md
       - TLS to the core and the API: tls.md
       - Backup, restore and the support bundle: backup.md

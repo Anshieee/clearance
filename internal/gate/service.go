@@ -221,7 +221,8 @@ type writer struct {
 	svc      *Service
 	touched  map[string]string // change id -> cluster, of every change or token written
 	written  map[string]*Change
-	settled  []deployKey // the commits whose changes moved (settle)
+	settled  []deployKey // the commits whose changes or links moved (settle, linkCommit)
+	ended    []string    // the changes that ended: the commits linked to them are judged too
 	// fail, when set by the operation, rolls the whole transaction back and is returned as it is (op otherwise commits what
 	// fn wrote when fn returns an error: an expiry found while clearing, a refused clear's record).
 	fail error

@@ -80,7 +80,7 @@ git clone "$GITOPS_URL" gitops && cd gitops
 cp -R ../clearance/docs/examples/follow-along clearance
 find clearance -type f -exec perl -pi -e 's|https://git\.example\.com/platform/gitops\.git|$ENV{GITOPS_URL}|g; s|CLEARANCE_VERSION|{{ clearance_version }}|g' {} +
 git add clearance && git commit -m "Add Clearance" && git branch -M main && git push -u origin main
-helm install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.11.7 \
+helm install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.14 \
   -n argocd --create-namespace -f clearance/argocd-values.yaml --wait --timeout 10m
 ```
 
