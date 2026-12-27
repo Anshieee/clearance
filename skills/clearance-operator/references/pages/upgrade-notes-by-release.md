@@ -43,26 +43,22 @@ observer rule. In the rules that ship with Clearance the largest rise was from 4
 
 Check with the new release before you upgrade:
 
-- **Policy bundle.** Start the new core on a workstation with your bundle files (readable by every user). It keeps everything in memory and needs no
-  database:
+- **Policy bundle.** Run [`clearance policy check`](https://docs.clearancehq.dev/cli/commands.md#clearance-policy-check-beta) of the release you go to. It
+  reads files only. The release image has the command (the files must be readable by every user):
 
   ```
   docker run --rm -v "$PWD/bundle.json:/bundle.json:ro" \
-    -e CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev -e CLEARANCE_BUNDLES=/bundle.json \
-    ghcr.io/jfillman/clearance:vX.Y.Z core --memory
+    ghcr.io/jfillman/clearance:vX.Y.Z policy check /bundle.json
   ```
 
-  The bundle is accepted when the log says `clearance core serving` and lists its name under `bundles`; stop it with Ctrl-C.
-  `policy bundle loaded` comes earlier and is not enough: the rules are checked after it. A refusal ends the program with the
-  rule and its cost:
+  Exit code 0 means that the core would accept the bundle. A refusal names the rule and its cost:
 
   ```
-  core: core: loading the policy: decide: rule EX001: worst-case cost 120345 is over the limit 100000
+  FAIL decide: rule EX001: worst-case cost 120345 is over the limit 100000
   ```
 
-  Name every bundle you load, separated by commas, because they are compiled together. For a bundle with `sources`, also pass
-  `CLEARANCE_BUNDLE_SOURCES` as your core has it. The sources need not answer: the log then says `policy bundle degraded`, and
-  the rules are checked all the same.
+  Name every bundle you load, in the order your core loads them, because they are compiled together. For a bundle with
+  `sources`, give a local copy with `--source NAME=FILE`, or add `--without-sources`: the rules are checked all the same.
 - **Kind packs.** `clearance kinds lint <pack.json>...` compiles every rule and runs the pack's fixture tests.
   A kind's rule has no estimate at load. One that reaches its limit while it runs raises the change to tier 3, so the change
   is held for a person; it is never let through.
