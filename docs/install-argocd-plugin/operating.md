@@ -238,6 +238,18 @@ the job that pins the new image and stop when one fails.
 An Application opts in with `spec.source.plugin.name: clearance`. There is no `discover`: nothing is picked up by file
 name, and the plugin has no `version`, so the name is exactly `clearance`.
 
+With the agent's [annotation opt-in or gate rule](../gate/annotation-opt-in.md) you do not write the plugin source: the agent switches the
+Application. **Create such an Application with automated sync off**, or Argo CD can apply its first version before the switch, without a
+clearance:
+
+1. Create it with no `automated` under `spec.syncPolicy`.
+2. Wait until the agent's status for it starts with `switched`.
+3. Turn automated sync on. For an Application that an ApplicationSet creates, do this in
+   [its template](../gate/annotation-parent.md#a-new-child-keep-automated-sync-off-until-it-is-switched).
+
+[A new Application](../gate/annotation-opt-in.md#a-new-application-keep-automated-sync-off-until-it-is-switched) has the command for step 2, and
+says when the steps are not needed: in a namespace that is already protected, on a cluster whose binding denies.
+
 ### By hand
 
 The plugin's source is the gitops repository (it holds the value files); the chart is the plugin's to fetch.
