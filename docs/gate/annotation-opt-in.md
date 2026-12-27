@@ -85,6 +85,31 @@ last took and the number of the last report. Everything else is read again from 
 label marker is on the namespace, the original sources are in the Application. In memory only, and so lost: the failed-write backoff, the
 discovery answer, the "warned once" log lines, and which opt-outs the core was told about (a restart tells it once more).
 
+### A new Application: keep automated sync off until it is switched
+
+The agent switches an Application on its next pass (`--optin-interval`, 30 seconds by default). **An Application that is created with
+automated sync on can apply its first version before that, and nobody has cleared that version.** Later versions wait for a clearance.
+It makes no difference whether the annotation or the gate rule selects the Application. For a new Application:
+
+1. Create it with the annotation and with automated sync off: no `automated` under `spec.syncPolicy`. Do not sync it by hand either.
+2. Wait until the agent's status for it starts with `switched`:
+
+    ```shell
+    kubectl -n <the agent's namespace> get configmap clearance-argocd-agent-state -o jsonpath='{.data.optin\.json}' |
+      jq -r '."argocd/shop"'
+    ```
+
+    `argocd/shop` is the Application's own namespace and name. `null` means that the agent has not seen it yet, and `blocked: ...` gives the reason why it was not switched: repair that first.
+3. Turn automated sync on, where the Application is defined. The first version now waits for a clearance like any other.
+
+For an Application that an app-of-apps or an ApplicationSet creates, make both changes in the parent:
+[A new child](annotation-parent.md#a-new-child-keep-automated-sync-off-until-it-is-switched).
+
+**Where this does not apply:** a destination namespace that already has the label `<domain>/protected=true`, on a cluster where the admission
+policy's binding denies. There the objects of the first version in that namespace are refused until a clearance lists them. A namespace gets the label from the agent only
+after its [first clearance](argo-agent.md), so the namespace of a new Application usually does not have it. With a binding that only warns
+and audits, the steps are needed for every new Application.
+
 ### Who can set the annotation
 
 Anyone who can edit the Application can opt it in **or out**. The annotation is the opt-in, so it is as trusted as the Application:
