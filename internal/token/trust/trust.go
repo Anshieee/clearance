@@ -35,7 +35,7 @@ const MaxKeys = 16
 var issuerRx = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~:/-]{0,199}$`)
 
 // ErrNoToken is a cleared change with no token, where one is required.
-var ErrNoToken = errors.New("the core sent no clearance token (it has no signing key, or it is a release that does not send one here)")
+var ErrNoToken = errors.New("the core sent no clearance token (the clearance has ended: push a new commit and have it cleared; or the core has no signing key, or is a release that does not send one here)")
 
 // Trust is the settings, loaded. The zero value checks nothing.
 type Trust struct {
