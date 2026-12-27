@@ -72,9 +72,11 @@ protected namespace with no active, valid grant refuses every matched write; a s
 agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotationThatFailsKeepsTheActiveGrant`):
 
 1. **The grant comes before the label.** The agent writes a namespace's grant whether or not the namespace is labelled
-   `clearance.hangar.io/protected=true`. An operator labels a namespace protected only after
-   `kubectl get clearancegrants.<domain> -n <ns> -l '<domain>/active=true'` shows one with `true` under `VALID`; the agent
-   never labels namespaces. `<domain>` is the install's `productDomain`, or the group that a `grantAPI` of its own names. In
+   `clearance.hangar.io/protected=true`. With the [opt-in](annotation-opt-in.md) on, the agent itself labels the destination namespace of an
+   Application it switched, once the merged grant there is active and valid, and takes off only a label it set. With the opt-in off, the agent
+   never labels a namespace. An operator who labels one does so only after
+   `kubectl get clearancegrants.<domain> -n <ns> -l '<domain>/active=true'` shows one with `true` under `VALID`.
+   `<domain>` is the install's `productDomain`, or the group that a `grantAPI` of its own names. In
    steps 1 and 2 of [a move to a new domain](../product-domain.md#the-migration-of-a-running-install) there are grants under
    both domains, and a policy reads each: run the command once for each domain. An empty list means that no grant was found
    under that domain.
