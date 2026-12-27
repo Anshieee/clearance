@@ -370,6 +370,9 @@ type Reader interface {
 	LapsedRunning(ctx context.Context, limit int) ([]string, error)
 	// CommitChanges are the commit's rows of PutCommitChange, by env, app, cluster and target.
 	CommitChanges(ctx context.Context, repo, head string) ([]CommitChange, error)
+	// HoldingLinkedTo are the commits with a row of PutCommitChange that names the change and with a change of their own that
+	// holds in the row's environment: the ones whose deployments may wait. Each once, by repo, head and env.
+	HoldingLinkedTo(ctx context.Context, changeID string) ([]CommitEnv, error)
 	// DeploymentRequests are what GitHub asked about one run and environment, oldest first.
 	DeploymentRequests(ctx context.Context, repo string, runID int64, environment string) ([]DeploymentRequest, error)
 	// CountHolding is how many changes in state holding name cluster in their record (CF-38's grant report): a count, not

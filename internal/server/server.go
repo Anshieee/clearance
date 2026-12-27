@@ -100,7 +100,8 @@ type Options struct {
 	}
 	// SyncReceive turns on the receiver (C-24): POST /v1/sync/entries, with these limits. nil: off, and the route is a 404.
 	// The core starts with it only if a provider's routes list sync.entries (a registered appender, which applies to
-	// POST /v1/sync/entries only) or CLEARANCE_ADMINS names someone (who registers mirrored streams); the core checks at start.
+	// POST /v1/sync/entries only) or CLEARANCE_ADMINS or
+	// CLEARANCE_SYNC_REGISTRARS names someone (who registers mirrored streams); the core checks at start.
 	SyncReceive *syncrecv.Config
 	// SyncAdmins are the principal globs (CLEARANCE_ADMINS) that register mirrored streams and read any of them (C-25).
 	SyncAdmins []string

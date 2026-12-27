@@ -115,7 +115,8 @@ unversioned. A bearer token (`--token-file`) is sent only over https or to a loo
 ## The whole-install upgrade test
 
 `.github/workflows/upgrade.yaml` (`tools/upgrade-test/run.sh`) runs on every change to the store, the table or the chart, and
-as a **release gate**: no image is built until it passes. On a fresh kind cluster with a plain Postgres it installs the
+as a **release gate**: no image is built until it passes. To start from another release, run it by hand:
+`gh workflow run upgrade.yaml -f from=v0.76.1`. On a fresh kind cluster with a plain Postgres it installs the
 previous release's chart and image, runs traffic (`tools/installtest`) and verifies the chain, takes a backup, upgrades to the
 candidate (its migrations run), runs traffic and verifies again; then, for an **expand-only** release, rolls back to the
 previous core on the upgraded schema, writes and verifies; for a **no-rollback** release, checks the previous core refuses

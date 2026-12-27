@@ -36,6 +36,7 @@ A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.y
    `git fetch origin && git tag -m vX.Y.Z vX.Y.Z <sha> && git push origin vX.Y.Z`. Give the full sha. A clone that is set to
    sign tags (`tag.gpgSign`) needs the message (`-m`) and stops without it. The workflow `image-licenses` must be green too,
    on that commit or on the last one that touched its paths: it builds every image and is not a required check.
+   To run it by hand on `main`: `gh workflow run image-licenses.yaml`.
 3. The workflow checks that the tag, `VERSION` and the changelog section agree, that no entry is left in `changes/`,
    and that the commit is on `main`. The
    GitHub Release becomes the latest release.
@@ -49,9 +50,9 @@ never move or reuse the tag.
 ## The docs site after a release
 
 The published site names the release that GitHub marks as **latest**, in the install and upgrade commands and in the
-links to `contract/` and `schemas/`. `docs-release.yaml` compares the two when the release workflow ends and once an
-hour, and publishes the site again when they differ. To do it at once, run it by hand:
-`gh workflow run docs-release.yaml`. The release the site names is in
+links to `contract/` and `schemas/`. `docs-release.yaml` compares the two and publishes the site again when they differ.
+The last job of the release workflow (`docs-site`) starts it, and it runs once an hour. If `docs-site` failed, the
+release is still good; to do it at once, run it by hand: `gh workflow run docs-release.yaml`. The release the site names is in
 [release.txt](https://docs.clearancehq.dev/release.txt).
 
 - A patch release from a line is not marked latest by the workflow. If it should be what a new user installs, mark it

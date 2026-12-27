@@ -45,6 +45,9 @@ func TestSyncReceiveNeedsAWayIn(t *testing.T) {
 	if err := build(Config{SyncReceive: on, Gate: gate.Config{Admins: []string{"user:admin"}}}); err != nil {
 		t.Errorf("an admin alone bootstraps a receiver: %v", err)
 	}
+	if err := build(Config{SyncReceive: &syncrecv.Config{Registrars: []string{"ops/provisioner"}}}); err != nil {
+		t.Errorf("a registrar alone bootstraps a receiver: %v", err)
+	}
 	if err := build(Config{}); err != nil {
 		t.Errorf("off: %v", err)
 	}

@@ -1246,6 +1246,9 @@ pages:
             type: duration
             text: "How often the same refusal is recorded, 1m to 24h."
             empty: {default: 1h, from: "internal/syncrecv/config.go: DefaultRefusalInterval = time.Hour"}
+          - set: sync.receive.registrars
+            text: "Callers that may register mirrored streams, beside the admins."
+            empty: {means: "only an admin registers a stream"}
           - set: sync.receive.witness.keys
             text: "Public keys of the witnesses a mirrored log must carry, one on each line."
             empty: {means: "witness signatures are kept but not checked"}
