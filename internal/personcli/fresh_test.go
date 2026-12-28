@@ -22,6 +22,7 @@ type freshIDP struct {
 	tokens []url.Values
 	answer func(claims map[string]any)
 	noAuth bool
+	query  string // what the authorization endpoint ends in
 }
 
 func newFreshIDP(t *testing.T) *freshIDP {
@@ -32,7 +33,7 @@ func newFreshIDP(t *testing.T) *freshIDP {
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		d := map[string]any{"issuer": f.srv.URL, "token_endpoint": f.srv.URL + "/token"}
 		if !f.noAuth {
-			d["authorization_endpoint"] = f.srv.URL + "/auth"
+			d["authorization_endpoint"] = f.srv.URL + "/auth" + f.query
 		}
 		jsonAnswer(w, 200, d)
 	})
@@ -253,6 +254,21 @@ func TestFreshLoginFailuresLeaveTheOldToken(t *testing.T) {
 		idp := newFreshIDP(t)
 		idp.answer = set("auth_time", t0.Add(-30*time.Second).Unix())
 		if code, _, errw := freshHarness(t, idp, answers).run((*Env).Login, "--fresh"); code != 0 {
+			t.Errorf("%d %q", code, errw)
+		}
+	})
+	t.Run("an endpoint with a query of its own", func(t *testing.T) {
+		idp := newFreshIDP(t)
+		idp.query = "?p=x"
+		code, _, errw := freshHarness(t, idp, answers).run((*Env).Login, "--fresh")
+		if code != 0 || idp.asked.Get("p") != "x" || idp.asked.Get("client_id") != "clearance" || strings.Count(errw, "/auth?") != 1 {
+			t.Errorf("%d %v %q", code, idp.asked, errw)
+		}
+	})
+	t.Run("an endpoint with a fragment", func(t *testing.T) {
+		idp := newFreshIDP(t)
+		idp.query = "?p=x#y"
+		if code, _, errw := freshHarness(t, idp, answers).run((*Env).Login, "--fresh"); code != ExitUnavailable || !strings.Contains(errw, "fragment") {
 			t.Errorf("%d %q", code, errw)
 		}
 	})

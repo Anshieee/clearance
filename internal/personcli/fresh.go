@@ -39,6 +39,23 @@ func randomText() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// withQuery adds the parameters to an endpoint. A query it already has is kept (RFC 6749 section 3.1).
+func withQuery(endpoint string, params map[string]string) (string, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return "", err
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return "", err
+	}
+	for k, v := range params {
+		q.Set(k, v)
+	}
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
 type callback struct{ code, refused string }
 
 // callbackHandler takes one answer: a GET of /callback on this host with this login's state. Anything else gets a 404 and
@@ -94,9 +111,12 @@ func (e *Env) freshToken(ctx context.Context, d Discovery, clientID, scopes stri
 	}()
 
 	sum := sha256.Sum256([]byte(verifier))
-	u := d.AuthorizationEndpoint + "?" + url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {redirect},
-		"scope": {scopes}, "state": {state}, "nonce": {nonce}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])},
-		"code_challenge_method": {"S256"}, "prompt": {"login"}, "max_age": {"0"}}.Encode()
+	u, err := withQuery(d.AuthorizationEndpoint, map[string]string{"response_type": "code", "client_id": clientID, "redirect_uri": redirect,
+		"scope": scopes, "state": state, "nonce": nonce, "code_challenge": base64.RawURLEncoding.EncodeToString(sum[:]),
+		"code_challenge_method": "S256", "prompt": "login", "max_age": "0"})
+	if err != nil {
+		return "", "", fmt.Errorf("the provider's authorization_endpoint: %v", err)
+	}
 	register := fmt.Sprintf("If the identity provider refuses the address: its operator must register %s for the client %q", CallbackAddress, clientID)
 	fmt.Fprintf(e.Stderr, "Sign in again in your browser. If none opens, open this address on this computer:\n%s\n%s.\n", u, register)
 	if e.OpenURL != nil {

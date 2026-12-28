@@ -79,7 +79,11 @@ func DiscoverBrowser(ctx context.Context, hc *http.Client, issuer string) (Disco
 	if d.AuthorizationEndpoint == "" {
 		return d, errors.New("the issuer does not offer a sign-in in the browser (no authorization_endpoint)")
 	}
-	return d, checkEndpoints(d.AuthorizationEndpoint, d.TokenEndpoint)
+	base, _, _ := strings.Cut(d.AuthorizationEndpoint, "?") // this endpoint may have a query (RFC 6749 section 3.1)
+	if strings.Contains(d.AuthorizationEndpoint, "#") {
+		return d, errors.New("OIDC discovery: the authorization_endpoint has a fragment")
+	}
+	return d, checkEndpoints(base, d.TokenEndpoint)
 }
 
 // Discover finds what the device flow needs.
