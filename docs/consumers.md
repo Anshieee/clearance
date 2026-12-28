@@ -140,7 +140,7 @@ Three words. They say what a release will not change under you.
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
   this release; it may change in a minor release with a CHANGELOG entry until it is promoted to Stable.
-- The adoption form of an Argo CD Application (new in this release;
+- The adoption form of an Argo CD Application (new in 0.81.0;
   [annotation-opt-in.md](gate/annotation-opt-in.md#a-new-application-held-from-its-first-version)): the plugin parameter `adopt`, the
   plugin's error code `CMP-REFUSED-NOT-ADOPTED`, the agent's metric `clearance_agent_unadopted_applications{reason}`
   (`waiting_for_core`, `blocked`) and the agent chart's alert `ClearanceApplicationNotAdopted`. The code keeps its meaning, like every

@@ -110,7 +110,7 @@ child's entry is out of the way; otherwise the sync writes the original source o
 
 ## A new child in the adoption form
 
-A parent can create a child in the [adoption form](annotation-opt-in.md#a-new-application-held-from-its-first-version) (Beta, new in this release): the child
+A parent can create a child in the [adoption form](annotation-opt-in.md#a-new-application-held-from-its-first-version) (Beta, new in 0.81.0): the child
 renders nothing until the agent has switched it, so automated sync can be on from the start. The parent needs the same entries as for any other
 child that is switched ([What the parent must say](#what-the-parent-must-say)). Without them the agent does not adopt the child, and its status
 names what is missing.
@@ -215,7 +215,7 @@ the agent adopts it again. `TestAdoptionFormDocExamples` gives both examples to 
 
 ## A new child: keep automated sync off until it is switched
 
-This is the way without the adoption form, and for an agent from before it.
+This is the way without the adoption form, and for an agent before 0.81.0.
 
 A child that is created with automated sync on can apply its first version before the agent switches it, and nobody has cleared that
 version. [A new Application](annotation-opt-in.md#a-new-application-keep-automated-sync-off-until-it-is-switched) says when this can happen and

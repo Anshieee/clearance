@@ -88,8 +88,8 @@ discovery answer, the "warned once" log lines, and which opt-outs the core was t
 ### A new application held from its first version
 
 An Application can be created in a form that renders nothing until the agent has switched it. Automated sync can then be on from the
-start: there is nothing for it to apply before a version is cleared. This is the **adoption form**. It is Beta and new in this release. It
-needs the agent and the plugin image of this release; with an older one, or if you do not want the form, use
+start: there is nothing for it to apply before a version is cleared. This is the **adoption form**. It is Beta and new in 0.81.0. It
+needs the agent and the plugin image of 0.81.0 or later; with an older one, or if you do not want the form, use
 [the way with automated sync off](#a-new-application-keep-automated-sync-off-until-it-is-switched).
 
 The Application is created with the plugin source and two parameters: `adopt: "true"`, and `sources`, its real sources as a JSON list.
