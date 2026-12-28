@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store"
@@ -74,6 +75,7 @@ func Run(t *testing.T, open Opener) {
 		{"Breakglass", testBreakglass},
 		{"TreePeople", testTreePeople},
 		{"Written", testWritten},
+		{"Measured", testMeasured},
 		{"Concurrent", testConcurrent},
 		{"CancelledContext", testCancelled},
 		{"CancelDuringWrite", testCancelDuringWrite},
@@ -116,7 +118,7 @@ func testWritten(t *testing.T, open Opener) {
 	}
 	var got []string
 	for _, l := range strings.Split(strings.TrimSpace(b.String()), "\n") {
-		if !strings.HasPrefix(l, "#") {
+		if strings.HasPrefix(l, "clearance_records_written_total{") {
 			got = append(got, l)
 		}
 	}
@@ -125,6 +127,57 @@ func testWritten(t *testing.T, open Opener) {
 		`clearance_records_written_total{kind="tool.call",source="core"} 2`}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// testMeasured (CF-49): the size measured is the size of the sealed record, in the group of who began the transaction, and
+// of each change row; a transaction that fails measures nothing.
+func testMeasured(t *testing.T, open Opener) {
+	s := open(t, nil)
+	defer s.Close()
+	caller := authn.WithPrincipal(store.FromRequest(bg), authn.Principal{ID: "ops/a"})
+	change := store.Change{ID: "ch-0000000000000001", App: "a", Env: "e", State: "holding", Repo: "o/r", PR: 1, Head: "h", ExpiresAt: time.Now().Add(time.Hour),
+		Record: json.RawMessage(`{"description":"` + strings.Repeat("x", 3000) + `"}`)}
+	size := map[string]int{}
+	write := func(ctx context.Context, group string, fail error) {
+		t.Helper()
+		if err := s.Atomic(ctx, func(tx store.Tx) error {
+			rec, err := tx.Append(bg, store.Event{"tool": "session.open", "note": strings.Repeat("y", 2000)}, Writer) // the transaction's context counts, not this one
+			if err != nil {
+				return err
+			}
+			if err := tx.PutChange(bg, change); err != nil {
+				return err
+			}
+			if fail == nil {
+				b, err := canon.Canonical(rec)
+				if err != nil {
+					return err
+				}
+				size[group] += len(b)
+			}
+			return fail
+		}); !errors.Is(err, fail) {
+			t.Fatal(err)
+		}
+	}
+	write(bg, store.SenderCore, nil)
+	write(store.FromRequest(bg), store.SenderNoSignIn, nil)
+	write(caller, store.SenderCaller, nil)
+	write(caller, store.SenderCaller, nil)
+	write(caller, store.SenderCaller, errors.New("rolled back"))
+	var b strings.Builder
+	if err := s.(store.WrittenCounter).Written().WriteMetrics(&b); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{fmt.Sprintf("clearance_change_size_bytes_sum %d", 4*len(change.Record)), "clearance_change_size_bytes_count 4"}
+	for g, n := range map[string]int{store.SenderCore: 1, store.SenderNoSignIn: 1, store.SenderCaller: 2} {
+		want = append(want, fmt.Sprintf("clearance_record_size_bytes_count{sender=%q} %d", g, n), fmt.Sprintf("clearance_record_size_bytes_sum{sender=%q} %d", g, size[g]))
+	}
+	for _, l := range want {
+		if !strings.Contains(b.String(), l+"\n") {
+			t.Errorf("no %q in\n%s", l, b.String())
+		}
 	}
 }
 
@@ -431,7 +484,7 @@ func testEventRecord(t *testing.T, open Opener) {
 		"another id":     {prov, "observation", "cloudtrail", "e-9", "-"},
 		"another prov":   {"someone-else", "observation", "cloudtrail", "e-1", "-"},
 	} {
-		got, err := s.EventRecord(bg, c.prov, c.kind, c.src, c.id)
+		got, err := s.EventRecord(bg, c.prov, c.kind, c.src, c.id, false)
 		switch {
 		case c.want == "-" && !errors.Is(err, store.ErrNotFound):
 			t.Errorf("%s: %v, %v", name, got, err)
@@ -442,15 +495,48 @@ func testEventRecord(t *testing.T, open Opener) {
 			t.Errorf("%s: found seq %v", name, got["seq"])
 		}
 	}
+	// A report from outside its cluster and the real one with the same event id never stand in for each other, whichever came first;
+	// a report that is unattached for another reason is one that counts here.
+	report := func(id, unattached string) store.Event {
+		e := ev("deploy.outcome", "agent", id)
+		if unattached != "" {
+			e["unattached"] = unattached
+		}
+		return e
+	}
+	const outside = evidence.NotTheSendersCluster + "recorded, not acted on"
+	for name, order := range map[string][]string{"outside first": {outside, ""}, "real first": {"", outside},
+		"other reason": {outside, "no such change: the outcome is recorded, not attached"}} {
+		id := strings.ReplaceAll(name, " ", "-")
+		var want [2]any // the real one's hash, the outside one's
+		for _, why := range order {
+			rec := appendOne(t, s, report(id, why))
+			appendOne(t, s, report(id, why)) // a later one with the same reason is not the answer
+			if why == outside {
+				want[1] = rec["hash"]
+			} else {
+				want[0] = rec["hash"]
+			}
+		}
+		for i, from := range []bool{false, true} {
+			if got, err := s.EventRecord(bg, prov, "deploy.outcome", "agent", id, from); err != nil || got["hash"] != want[i] {
+				t.Errorf("%s, outside %v: seq %v, %v", name, from, got["seq"], err)
+			}
+		}
+	}
+	appendOne(t, s, report("alone", outside))
+	if got, err := s.EventRecord(bg, prov, "deploy.outcome", "agent", "alone", false); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a report from outside its cluster answers for the real one: %v, %v", got["seq"], err)
+	}
 	// inside a transaction, its own writes are seen
 	if err := s.Atomic(bg, func(tx store.Tx) error {
-		if _, err := tx.EventRecord(bg, prov, "observation", "cloudtrail", "e-3"); !errors.Is(err, store.ErrNotFound) {
+		if _, err := tx.EventRecord(bg, prov, "observation", "cloudtrail", "e-3", false); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("before: %v", err)
 		}
 		if _, err := tx.Append(bg, ev("observation", "cloudtrail", "e-3"), Writer); err != nil {
 			return err
 		}
-		if _, err := tx.EventRecord(bg, prov, "observation", "cloudtrail", "e-3"); err != nil {
+		if _, err := tx.EventRecord(bg, prov, "observation", "cloudtrail", "e-3", false); err != nil {
 			t.Errorf("after: %v", err)
 		}
 		return nil

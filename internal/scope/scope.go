@@ -173,16 +173,55 @@ func ptrEscape(k any) string {
 	return strings.ReplaceAll(strings.ReplaceAll(pycompat.Str(k), "~", "~0"), "/", "~1")
 }
 
-// DiffPointers is scope.diff_pointers.
-func DiffPointers(before, after any) map[string]struct{} {
-	out := map[string]struct{}{}
-	diffPointers(before, after, "", out)
-	return out
+// MaxNameBytes bounds the names of fields that one comparison builds. The pointer of a field repeats every key above it.
+const MaxNameBytes = 64 << 20
+
+// ErrTooManyNames is a comparison that builds more than its Room.
+var ErrTooManyNames = errors.New("the names of the compared fields are too long together")
+
+// Room is what is left of MaxNameBytes in one comparison. It is not safe for concurrent use.
+type Room struct{ left int }
+
+// NewRoom is the room of one comparison.
+func NewRoom() *Room { return &Room{left: MaxNameBytes} }
+
+// Take uses n bytes of the room.
+func (r *Room) Take(n int) error {
+	if r.left -= n; r.left < 0 {
+		return ErrTooManyNames
+	}
+	return nil
 }
 
-func diffPointers(before, after any, prefix string, out map[string]struct{}) {
-	if pycompat.Equal(before, after) {
-		return
+// Left is the bytes that are left.
+func (r *Room) Left() int { return r.left }
+
+// Pointer is the pointer of a field: seg, already escaped, under prefix.
+func (r *Room) Pointer(prefix, seg string) (string, error) {
+	if err := r.Take(len(prefix) + 1 + len(seg)); err != nil {
+		return "", err
+	}
+	return prefix + "/" + seg, nil
+}
+
+// DiffPointers is scope.diff_pointers, except that `1` and `true` differ (pycompat.Same) and that what it
+// builds has a bound (ErrTooManyNames).
+func DiffPointers(before, after any, room *Room) (map[string]struct{}, error) {
+	d := pointerDiff{out: map[string]struct{}{}, room: room}
+	if err := d.diff(before, after, ""); err != nil {
+		return nil, err
+	}
+	return d.out, nil
+}
+
+type pointerDiff struct {
+	out  map[string]struct{}
+	room *Room
+}
+
+func (d *pointerDiff) diff(before, after any, prefix string) error {
+	if pycompat.Same(before, after) {
+		return nil
 	}
 	bm, bIsMap := before.(*pycompat.Map)
 	am, aIsMap := after.(*pycompat.Map)
@@ -197,45 +236,162 @@ func diffPointers(before, after any, prefix string, out map[string]struct{}) {
 		ks := append([]any(nil), keys.Keys()...)
 		sort.SliceStable(ks, func(i, j int) bool { return pycompat.Str(ks[i]) < pycompat.Str(ks[j]) })
 		for _, k := range ks {
-			ptr := prefix + "/" + ptrEscape(k)
+			ptr, err := d.room.Pointer(prefix, ptrEscape(k))
+			if err != nil {
+				return err
+			}
 			bv, inB := bm.Get(k)
 			av, inA := am.Get(k)
 			if !inB || !inA {
-				out[ptr] = struct{}{}
-			} else if !pycompat.Equal(bv, av) {
-				diffPointers(bv, av, ptr, out)
+				d.out[ptr] = struct{}{}
+			} else if !pycompat.Same(bv, av) {
+				if err := d.diff(bv, av, ptr); err != nil {
+					return err
+				}
 			}
 		}
-		return
+		return nil
 	}
 	bl, bIsList := before.([]any)
 	al, aIsList := after.([]any)
 	if bIsList && aIsList && len(bl) == len(al) {
 		for i := range bl {
-			if !pycompat.Equal(bl[i], al[i]) {
-				diffPointers(bl[i], al[i], prefix+"/"+strconv.Itoa(i), out)
+			if !pycompat.Same(bl[i], al[i]) {
+				ptr, err := d.room.Pointer(prefix, strconv.Itoa(i))
+				if err != nil {
+					return err
+				}
+				if err := d.diff(bl[i], al[i], ptr); err != nil {
+					return err
+				}
 			}
 		}
-		return
+		return nil
 	}
 	if prefix == "" {
 		prefix = "/"
 	}
-	out[prefix] = struct{}{}
+	d.out[prefix] = struct{}{}
+	return nil
 }
 
-// FieldViolations is len(scope.field_violations(pointers, deny)).
-func (c *Globs) FieldViolations(pointers map[string]struct{}, deny []string) int {
+// DeniedChanges counts the places where before and after differ and the pattern list deny covers the place or any field in
+// the part that came, went or was replaced there. A pointer list cannot answer that: it names an added part by its own
+// pointer only. Lists are compared index by index, so an entry that moves counts like one that changed.
+func (c *Globs) DeniedChanges(before, after any, deny []string, room *Room) (int, error) {
+	if len(deny) == 0 {
+		return 0, nil
+	}
+	return c.deniedChanges(before, after, "", deny, room)
+}
+
+func (c *Globs) deniedChanges(before, after any, ptr string, deny []string, room *Room) (int, error) {
+	if pycompat.Same(before, after) {
+		return 0, nil
+	}
 	n := 0
-	for p := range pointers {
-		for _, g := range deny {
-			if c.Pointer(g).MatchString(p) {
-				n++
-				break
+	// field compares the field seg under ptr, or looks for a denied one in it when only one side has it.
+	field := func(seg string, bv, av any, both bool) error {
+		p, err := room.Pointer(ptr, seg)
+		if err != nil {
+			return err
+		}
+		if both {
+			sub, err := c.deniedChanges(bv, av, p, deny, room)
+			n += sub
+			return err
+		}
+		held, err := c.holdsDenied(av, p, deny, room)
+		if held {
+			n++
+		}
+		return err
+	}
+	bm, bIsMap := before.(*pycompat.Map)
+	am, aIsMap := after.(*pycompat.Map)
+	if bIsMap && aIsMap {
+		for i := range bm.Len() {
+			k, bv := bm.At(i)
+			av, both := am.Get(k)
+			if !both {
+				av = bv
+			}
+			if err := field(ptrEscape(k), bv, av, both); err != nil {
+				return 0, err
+			}
+		}
+		for i := range am.Len() {
+			k, av := am.At(i)
+			if _, ok := bm.Get(k); !ok {
+				if err := field(ptrEscape(k), nil, av, false); err != nil {
+					return 0, err
+				}
+			}
+		}
+		return n, nil
+	}
+	bl, bIsList := before.([]any)
+	al, aIsList := after.([]any)
+	if bIsList && aIsList {
+		both := min(len(bl), len(al))
+		for i := range both {
+			if err := field(strconv.Itoa(i), bl[i], al[i], true); err != nil {
+				return 0, err
+			}
+		}
+		for _, rest := range [][]any{bl[both:], al[both:]} {
+			for i, v := range rest {
+				if err := field(strconv.Itoa(both+i), nil, v, false); err != nil {
+					return 0, err
+				}
+			}
+		}
+		return n, nil
+	}
+	held, err := c.holdsDenied(before, ptr, deny, room)
+	if err == nil && !held {
+		held, err = c.holdsDenied(after, ptr, deny, room)
+	}
+	if held {
+		n++
+	}
+	return n, err
+}
+
+// holdsDenied says whether deny covers ptr or any field of v, the value at ptr.
+func (c *Globs) holdsDenied(v any, ptr string, deny []string, room *Room) (bool, error) {
+	at := ptr
+	if at == "" {
+		at = "/"
+	}
+	for _, g := range deny {
+		if c.Pointer(g).MatchString(at) {
+			return true, nil
+		}
+	}
+	below := func(seg string, e any) (bool, error) {
+		p, err := room.Pointer(ptr, seg)
+		if err != nil {
+			return false, err
+		}
+		return c.holdsDenied(e, p, deny, room)
+	}
+	switch v := v.(type) {
+	case *pycompat.Map:
+		for i := range v.Len() {
+			k, e := v.At(i)
+			if held, err := below(ptrEscape(k), e); held || err != nil {
+				return held, err
+			}
+		}
+	case []any:
+		for i, e := range v {
+			if held, err := below(strconv.Itoa(i), e); held || err != nil {
+				return held, err
 			}
 		}
 	}
-	return n
+	return false, nil
 }
 
 // FieldOutsideAllow is len(scope.field_outside_allow(pointers, allow)).

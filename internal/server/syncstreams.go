@@ -32,8 +32,8 @@ import (
 const (
 	SyncRecordsPath     = "/v1/sync/records"
 	SyncCheckpointsPath = "/v1/sync/checkpoints"
-	// SyncStreamPattern is PUT (an admin registers a stream) and GET (a stream's principals and readers read its state) of
-	// one stream.
+	// SyncStreamPattern is PUT (an admin or a registrar registers a stream) and GET (a stream's principals and readers
+	// read its state) of one stream.
 	SyncStreamPattern = "/v1/sync/streams/{id}"
 )
 
@@ -108,9 +108,10 @@ type SyncStreamRegistered struct {
 
 var streamIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
-// isSyncAdmin says whether the principal is one of CLEARANCE_ADMINS, who register streams and read any.
-func (s *Server) isSyncAdmin(p authn.Principal) bool {
-	return pycompat.MatchAny(p.ID, s.opt.SyncAdmins)
+// mayRegisterStream says whether the principal registers streams: an admin (CLEARANCE_ADMINS) or a registrar
+// (CLEARANCE_SYNC_REGISTRARS). A registrar gets nothing else by that list: no stream's state, no other route.
+func (s *Server) mayRegisterStream(p authn.Principal) bool {
+	return pycompat.MatchAny(p.ID, s.opt.SyncAdmins) || pycompat.MatchAny(p.ID, s.sync.cfg.Registrars)
 }
 
 // mayWriteStream is the registry's authorization of a write: the caller's principal matches the stream's.
@@ -656,7 +657,8 @@ func mustHex(s string) []byte {
 
 // -- PUT and GET /v1/sync/streams/{id} -----------------------------------------------------------------------------
 
-// maxPrincipals, maxVKeys and the like bound a registration: a stream is registered by an admin, but never unbounded.
+// maxPrincipals, maxVKeys and the like bound a registration: a stream is registered by an admin or a registrar, but
+// never unbounded.
 const (
 	maxStreamPrincipals = 32
 	maxStreamVKeys      = 8
@@ -762,11 +764,11 @@ func decodeRegistration(body []byte) (SyncStreamRegistration, string) {
 	return reg, msg
 }
 
-// syncRegisterStream is PUT /v1/sync/streams/{id}: an admin (CLEARANCE_ADMINS) registers a stream, recorded in the chain as
-// sync.stream.register in the same transaction. A stream no one registered cannot be created by a first write. Registering
-// an id again with the same origin, binding and anchor replaces its keys, principals and readers (a key rotation; a body
-// without readers clears them), recorded again; with another origin, binding or anchor it is refused: those are what pin the
-// stream's chain.
+// syncRegisterStream is PUT /v1/sync/streams/{id}: an admin (CLEARANCE_ADMINS) or a registrar
+// (CLEARANCE_SYNC_REGISTRARS) registers a stream, recorded in the chain as sync.stream.register in the same transaction.
+// A stream no one registered cannot be created by a first write. Registering an id again with the same origin, binding and
+// anchor replaces its keys, principals and readers (a key rotation; a body without readers clears them), recorded again;
+// with another origin, binding or anchor it is refused: those are what pin the stream's chain.
 func (s *Server) syncRegisterStream(w http.ResponseWriter, r *http.Request) {
 	rcv := s.sync
 	st := &rcv.stats.Streams
@@ -774,7 +776,7 @@ func (s *Server) syncRegisterStream(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.isSyncAdmin(p) {
+	if !s.mayRegisterStream(p) {
 		st.Count(syncrecv.ResultForbidden)
 		syncFail(w, http.StatusForbidden, syncError{Error: p.ID + " may not register streams"})
 		return

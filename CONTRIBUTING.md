@@ -62,6 +62,19 @@ required check); a branch that conflicts gets one comment and the `needs-rebase`
 conflict is gone. To keep a pull request out of
 it, turn auto-merge off.
 
+## Using AI tools
+
+Help from AI tools is welcome here; the maintainers use them too. The same rules hold for every contributor:
+
+- **Say so.** Name the tool in the pull request description or in a commit trailer such as `Co-Authored-By`.
+- **Understand it.** The person who opens the pull request understands the change, can explain it, and is responsible
+  for it, the answers to the review included.
+- **Sign off yourself.** The `Signed-off-by` line is a person's statement, so it carries your name, not a tool's.
+- **Run the checks** your change touches, and say in the pull request which ones ran, which you skipped and which fail.
+- **Keep it targeted.** One pull request solves one real problem. Bulk or untargeted pull requests are closed.
+- **Report a suspected vulnerability privately,** as [SECURITY.md](SECURITY.md) says, never in a public issue. Confirm
+  a tool's finding yourself first.
+
 ## A new setting in the Clearance chart
 
 The docs list every setting of `charts/clearance`, and the docs check fails until a new one is described:
@@ -88,9 +101,20 @@ request's title or description does not mention: name it there and say why it do
 an edit of the text, re-run the failed jobs. `python3 tools/docs/settings_diff.py --base origin/main` shows the same
 before you push (without `--text-file` it takes the text to be empty).
 
+Do not use the new setting in `docs/examples` until a release has it: readers install the latest release with those files,
+and its chart refuses a setting it does not know. The lists of settings need no such care, because the site marks what the
+latest release does not have yet.
+
 ## GitHub Actions are pinned by commit SHA
 
 A workflow or composite action uses a third-party action as `owner/repo@<full commit SHA> # <version>`, never by
 tag, because a tag can be moved to other code. The `actions-pinned` check enforces it
 (`tools/pinned-actions/check.sh`). Resolve a tag with `gh api repos/<owner>/<repo>/commits/<tag> -q .sha`.
 Dependabot keeps the SHAs and their version comments current.
+
+## Events that may start a workflow
+
+The repository's Actions policy (Settings, Actions) allows workflows to start on `pull_request`, `pull_request_target`,
+`push`, `schedule`, `workflow_call` and `workflow_dispatch` only. A run for any other event, such as `workflow_run`, ends
+with `startup_failure`. `go test ./internal/release/` fails for a workflow that uses another event. Its list is a copy:
+when a maintainer changes the policy, change the list in `internal/release/workflow_events_test.go` too.
