@@ -212,8 +212,10 @@ gate:
   # CLEARANCE_FRESH_AUTH_TIER2 / CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS: the longest sign-in age (the ID token's
   # auth_time, else iat) that may clear a tier 2 change / clear a tier 3 change and open or close break-glass; Go
   # durations from 1m to 24h. Empty tier 2: no requirement (the product default). Empty tier 3: a tier 3 change takes the tier 2
-  # limit, and break-glass has no requirement; 15m is the recommendation.
+  # limit, and break-glass has no requirement. The recommendation is 8h for tier 2 and 15m for tier 3 and break-glass.
+  # @docs level=2 feature=signin
   freshAuthTier2: ""
+  # @docs level=2 feature=signin
   freshAuthTier3Breakglass: ""
   # CLEARANCE_FRESH_AUTH_DELEGATES: exempt (default) | require. require makes a delegate-named person's write carry the
   # person's sign-in time (X-Clearance-Auth-Time) and checks it against the same limits.

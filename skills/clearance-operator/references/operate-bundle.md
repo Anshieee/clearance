@@ -427,6 +427,7 @@ as a second file. Take only the parts you are ready for. The first two go togeth
 | People sign in | Without it nobody can clear a held change. | `oidc.issuer`, `oidc.jwksURL`, `oidc.audience`, `oidc.allowedUsers`, `admins` | [People](https://docs.clearancehq.dev/install/values.md#people-and-other-identities) |
 | **Names that match** | **Otherwise the author of a change can approve it.** The name a person signs in with must be the name that CI sends for the author. An email address never matches a Git login. | `oidc.userClaim` or `gate.approverAliases` | [Below](#names-that-match) |
 | Who owns what | The gate asks the owner's group. A tier 3 change also needs a second group. | `directory.groups`, `directory.apps`, `gate.outsideGroups` | [The group directory](https://docs.clearancehq.dev/directory.md) |
+| How old a sign-in may be | Without a limit, any sign-in that is still valid may clear a change or open break-glass. | `gate.freshAuthTier2`: `8h`, `gate.freshAuthTier3Breakglass`: `15m` | [Below](#how-old-a-sign-in-may-be) |
 | The signing key | It signs the token of each cleared change. Give it to the core before you set any gate to check tokens: without it, that gate lets nothing in. | `token.signingKey.existingSecret` | [Make the key](https://docs.clearancehq.dev/install/chart.md#the-clearance-token-signing-key) |
 | The ledger, with a witness | It proves to others that nobody rewrote the records. | `ledger.enabled`, `ledger.key`, `ledger.witnessPolicy`, `ledger.egress` | [Install a witness](https://docs.clearancehq.dev/install/chart.md#install-a-witness) |
 | TLS | Callers send a token. Over plain http, someone on the network can copy it. | `tls.enabled` | [TLS](https://docs.clearancehq.dev/tls.md) |
@@ -468,6 +469,23 @@ and nothing warns you. Do one of these:
 clear it. Clearance must refuse with
 [`DG-PROPOSER`](https://docs.clearancehq.dev/gate/exceptions.md). If it does not, authors can approve their own changes.
 [The people behind a change](https://docs.clearancehq.dev/gate/people.md#the-people-behind-a-change-built) has the whole rule.
+
+### How old a sign-in may be
+
+We recommend `gate.freshAuthTier2: 8h`, and `gate.freshAuthTier3Breakglass: 15m` for tier 3 changes and break-glass. Both are
+off until you set them. The core refuses an older sign-in with [`DG-AUTH-NOT-FRESH`](https://docs.clearancehq.dev/core/tokens.md#fresh-sign-in-g3), and the
+person signs in again.
+
+**First check that your identity provider puts `auth_time` in the ID token.** It says when the person really signed in. Without it the
+core uses `iat`, the time the token was issued. Many providers issue a new token without asking the person anything, so the
+limit then says little about the person. The [web UI](https://docs.clearancehq.dev/web.md#step-up-a-fresh-login) also needs `auth_time`: without it, its
+request for a new sign-in fails.
+
+**Then try it before you need break-glass.** Sign in, wait more than 15 minutes, run `clearance login` again and open break-glass on
+a test app. `clearance login` does not make the provider ask for the password again. If the provider still knows the person, the
+new token can carry the old `auth_time`, and the core refuses it too. The person must then sign out at the provider first.
+
+A person that a delegate names, in Slack or your own portal, is not checked unless `gate.freshAuthDelegates` is `require`.
 
 ### The API server's address
 
