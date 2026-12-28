@@ -62,6 +62,8 @@ type renderEntry struct {
 	ExpiresAt time.Time             `json:"expiresAt"` // the clearance's own expiry
 	StreamSum string                `json:"streamSha256"`
 	Stream    []byte                `json:"stream"`
+	// Held is set when the change was held before it was cleared (heldclear.go). The wait Job itself is never in Stream.
+	Held *heldClear `json:"held,omitempty"`
 }
 
 // renderKey is the key of a run, or "" when the run may not use the cache: generic mode, a revision that is not a
@@ -318,7 +320,8 @@ func serveRender(ctx context.Context, d Deps, cfg Config, e renderEntry, out io.
 	if fault != nil {
 		sub = lkgDir
 	}
-	serve := func(how string) (Outcome, bool, error) {
+	// held is nil under the outage policy: the Job would wait for the core that cannot be reached.
+	serve := func(how string, held *heldClear) (Outcome, bool, error) {
 		if fault != nil {
 			n := d.Cache.countLKGServe()
 			fmt.Fprintf(d.Stderr, "clearance: LAST-KNOWN-GOOD served: %s/%s hit %s (%s); %s; serving the render last cleared for this exact gitops revision %s, chart %s@%s and parameters, change %s, tree %s; lkg-serves=%d\n",
@@ -328,6 +331,9 @@ func serveRender(ctx context.Context, d Deps, cfg Config, e renderEntry, out io.
 				cfg.App, cfg.Env, cfg.ChartRev, shortRes(cfg.chartCommit), shortRes(cfg.Revision), how, e.ID, shortRes(e.Tree))
 		}
 		if _, werr := out.Write(e.Stream); werr != nil {
+			return "", true, newErr(CodeFaultInternal, "the manifests could not be written to Argo CD", werr)
+		}
+		if werr := writeHeldJob(out, held, cfg, e.ID, e.Tree, d.Now()); werr != nil {
 			return "", true, newErr(CodeFaultInternal, "the manifests could not be written to Argo CD", werr)
 		}
 		return Cleared, true, nil
@@ -341,7 +347,7 @@ func serveRender(ctx context.Context, d Deps, cfg Config, e renderEntry, out io.
 		return "", false, nil
 	}
 	if tok && now.Sub(te.CachedAt) < cfg.CacheTTL {
-		return serve("the tree cache confirmed it within " + cfg.CacheTTL.String())
+		return serve("the tree cache confirmed it within "+cfg.CacheTTL.String(), e.Held)
 	}
 	started := time.Now()
 	ch, err := ask(ctx, d, cfg, e.Tree, e.Request)
@@ -352,7 +358,7 @@ func serveRender(ctx context.Context, d Deps, cfg Config, e renderEntry, out io.
 			te, tok = recall(ctx, d, cfg, e.Tree, d.Now())
 			if tok && te.ID == e.ID && te.servesInOutage() {
 				fmt.Fprintf(d.Stderr, "clearance: the core is unreachable (%v); serving %s from the cache (tier %d, allow-and-record)\n", err, te.ID, te.Tier)
-				return serve("outage policy")
+				return serve("outage policy", nil)
 			}
 			return "", true, outageHold(e.Tree, err)
 		}
@@ -365,7 +371,7 @@ func serveRender(ctx context.Context, d Deps, cfg Config, e renderEntry, out io.
 			os.Remove(d.Cache.entryPath(sub, e.Key))
 			return "", false, nil
 		}
-		return serve("the core confirmed the same change")
+		return serve("the core confirmed the same change", e.Held)
 	}
 	// Another change, a hold, a denial: nothing of this entry is served. The full render decides and emits (a hold
 	// gets its wait Job exactly as without the cache).

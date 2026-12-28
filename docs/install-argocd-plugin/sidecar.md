@@ -249,7 +249,9 @@ which the plugin does not support: its repo-server is older than the plugin's mi
   so the `ArgoCD` patch needs no init container. Plugin images before 0.69.0 were Alpine (musl) and could not start it;
   if you added an init container that copies a static upstream `argocd-cmp-server` into the sidecar, remove it and point
   the sidecar's command back at `/var/run/argocd/argocd-cmp-server`. A patch of `sidecarContainers` leaves
-  `spec.repo.initContainers` as it is, so this is a step of its own. First see what the field holds, then empty it:
+  `spec.repo.initContainers` as it is, so this is a step of its own. Do it after the sidecar has the new image and command: a sidecar
+  that still starts the copied file cannot start without it. First see what the field holds, then empty it. For an instance of
+  your own, put its namespace and name in place of `openshift-gitops`:
 
   ```shell
   oc -n openshift-gitops get argocd openshift-gitops -o jsonpath='{.spec.repo.initContainers[*].name}'
