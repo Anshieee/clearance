@@ -40,10 +40,12 @@
 set -uo pipefail
 
 # What the product calls things. A FAIL that quotes one of these can mean that the name here is not the product's.
-waiting_code=CMP-RENDER-ADOPT-WAITING                                        # the plugin's error code while it waits for the agent
+waiting_code=CMP-REFUSED-NOT-ADOPTED                                         # the plugin's error code while it waits for the agent
 waiting_text="waiting for the Clearance agent to adopt this Application"     # the plugin's message
-waiting_metric=clearance_agent_adopt_waiting                                 # the agent's metric: forms not adopted yet, by reason
-core_wait_status="waiting for the core"                                      # the agent's status while the core has not taken the pair
+mixed_code=CMP-RENDER-PARAMS                                                 # its code for `adopt` beside app, env, cluster or switched
+waiting_metric=clearance_agent_unadopted_applications                        # the agent's metric: forms not adopted yet, by reason
+core_wait_status="waiting for the core to take its pair"                     # the agent's status while the core has not taken the pair
+not_adopted_status="not adopted, so it renders nothing"                      # its status for a form that nothing selects
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -498,16 +500,16 @@ begin "cases 8 and 9: what is not adopted"
   application mixed adopt "$(form apps/mixed ', {name: app, string: mixed}, {name: env, string: prod}, {name: cluster, string: adopt-kind}')" "$protect" &&
     application lonely adopt "$(form apps/lonely)"
 } | apply || bad "cases 8 and 9: cannot create the Applications"
-if until_ok 180 condition_has mixed CMP-RE; then ok "case 8: refused: $(condition mixed | grep -o 'CMP-[A-Z-]*' | head -n 1)"; else
-  bad "case 8: no render or refusal code in the ComparisonError: $(condition mixed | cut -c1-400)"
+if until_ok 180 condition_has mixed "$mixed_code"; then ok "case 8: refused with $mixed_code"; else
+  bad "case 8: no $mixed_code (mixed_code) in the ComparisonError: $(condition mixed | cut -c1-400)"
 fi
 if until_ok 180 condition_has lonely "$waiting_code"; then ok "case 9: it waits, with $waiting_code"; else
   bad "case 9: no $waiting_code (waiting_code) in the ComparisonError: $(condition lonely | cut -c1-400)"
 fi
-for c in "mixed 8" "lonely 9"; do
-  read -r a n <<<"$c"
-  if until_ok 60 status_of "$a"; then ok "case $n: the status: $(status_of "$a")"; else bad "case $n: the agent's status has no line for $a"; fi
-done
+if until_ok 60 status_of mixed; then ok "case 8: the status: $(status_of mixed)"; else bad "case 8: the agent's status has no line for mixed"; fi
+if until_ok 60 status_has lonely "$not_adopted_status"; then ok "case 9: the status: $(status_of lonely)"; else
+  bad "case 9: the status does not say \"$not_adopted_status\" (not_adopted_status): $(status_of lonely)"
+fi
 sleep 30 # more passes of the agent
 for c in "mixed 8" "lonely 9"; do
   read -r a n <<<"$c"
