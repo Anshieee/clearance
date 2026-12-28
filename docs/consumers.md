@@ -128,7 +128,7 @@ Three words. They say what a release will not change under you.
 - The generic CLI gate ([cli-gate.md](cli-gate.md), new in this release): the commands `clearance gate hold`,
   `release`, `report` and `run`, their flags and exit codes (0 cleared, 3 holding, 1 refused or unreachable, 2 usage),
   and the configuration schema `clearance.gate/v1` (`schemas/gate.schema.json`). Its `gate` action is Experimental.
-- The command `clearance policy check` ([cli/commands.md](cli/commands.md#clearance-policy-check-beta), new in this release): its
+- The command `clearance policy check` ([cli/commands.md](cli/commands.md#clearance-policy-check-beta), new in 0.81.0): its
   flags, its exit codes (0 accepted, 1 refused or a source is missing, 2 usage) and its output.
 - A gate's trust in the clearance token (SDK-19, new in this release, off by default;
   [trust-model.md](gate/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
