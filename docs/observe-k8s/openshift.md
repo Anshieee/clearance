@@ -80,6 +80,8 @@ spec:
 cluster: <the cluster's name>
 coreURL: https://<the core>
 protectedNamespaces: [<the protected namespaces>]
+productDomain: clearancehq.dev
+domainMigration: {step: 3}   # for a new install; an existing one keeps its own step
 podSecurity: {ids: platform}
 webhook:
   format: forwarder
