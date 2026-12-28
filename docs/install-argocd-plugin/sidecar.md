@@ -263,8 +263,7 @@ If the core is reached by a name your DNS does not serve, the chart's `global.ho
 every Argo CD pod (the chart has no repo-server-only key). `repoServer.volumes` here are pod volumes: the repo-server's
 main container does not mount `cmp-tmp`, `argocd-tools` or the token, because `repoServer.volumeMounts` is not set.
 
-The init container's image is the one the repo-server runs, whatever you set in `global.image` or `repoServer.image`, so an
-upgrade of the chart or of the tag brings the new programs along by itself.
+The init container's image follows `global.image` and `repoServer.image`, so an upgrade brings the new programs along.
 
 The repo-server is single-purpose; give it a `NetworkPolicy` that allows egress to the core, to DNS, to the gitops
 host (Argo CD's own) and to the hosts in `CLEARANCE_CHART_REPOS`, if you restrict egress.
@@ -531,8 +530,7 @@ which a ready replica answers. Size the emptyDir (or its `sizeLimit`) per pod, a
 checks the two replicas, the PDB selecting them, the grace period and the sidecar on a per-pod emptyDir, and runs the
 tests that a second replica with a cold cache and a replica restarted mid-write emit the same manifests, that renders
 sharing one cache directory are safe, that the tree cache is bounded and that a killed run's scratch is swept
-(`providers/argocd/cmp/ha_test.go`). It also checks, for every install on this page except OpenShift GitOps, that the init
-container has the repo-server's own image and few rights, and that the sidecar mounts its volume read-only
-(`tools/cmp-tools-check.py`). A kind cluster running Argo CD with two repo-server replicas is not part of CI.
+(`providers/argocd/cmp/ha_test.go`). It also checks the init container's image and rights in every install on this
+page except OpenShift GitOps (`tools/cmp-tools-check.py`). A kind cluster running Argo CD with two repo-server replicas is not part of CI.
 
 Next, before any Application names the plugin: [run `doctor`](doctor.md#run-doctor-first).

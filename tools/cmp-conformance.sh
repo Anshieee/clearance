@@ -263,7 +263,7 @@ helm template "${chart_args[@]}" > "$work/argocd.yaml" || die "the argo-cd chart
 if [ "$tools" = argocd ]; then
   python3 "$root/tools/cmp-tools-check.py" "$work/argocd.yaml" || die "the example values do not give the sidecar Argo CD's tools"
 fi
-images="$(sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\} *$/\1/p' "$work/argocd.yaml" | sort -u | grep -vxF "$image")"
+images="$(tr -d "\"'" < "$work/argocd.yaml" | sed -n 's/^ *image: *\([^ ]*\) *$/\1/p' | sort -u | grep -vxF "$image")"
 [ -n "$images" ] || die "no image found in the argo-cd chart's render"
 # Bounded: every pull 180 s at most, and no new try after 6 minutes, so this, helm's 8 minutes and the Applications' TIMEOUT
 # fit in the job's 30 and leave time to collect the logs.
