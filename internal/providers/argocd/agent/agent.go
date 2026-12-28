@@ -179,7 +179,8 @@ type Agent struct {
 	st   State
 	keys keyCache
 
-	feedStats feedStats // metrics.go
+	feedStats feedStats      // metrics.go
+	unadopted unadoptedStats // adopt.go
 
 	schemaMu sync.Mutex
 	schema   schemaState
