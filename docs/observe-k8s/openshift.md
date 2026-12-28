@@ -133,7 +133,7 @@ spec:
 - **The CA** is an X.509 version 3 certificate with `basicConstraints` `CA:TRUE`. A version 3 certificate without it is refused, and
   `openssl x509 -req -signkey` without an extension file makes no CA of this kind.
 - **The client certificate's signature** uses SHA-256 or stronger. SHA-1 is refused.
-- **The client certificate's use**: when it has an `extendedKeyUsage`, that must include `clientAuth`.
+- **The client certificate's use**: when it has an `extendedKeyUsage`, that must include `clientAuth` or `anyExtendedKeyUsage`.
 - **Its name**: the common name, or a DNS name in it, is in `webhook.allowedClients`.
 
 This makes a CA and a client certificate that fit:

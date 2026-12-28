@@ -175,7 +175,8 @@ GitHub Enterprise ([GitHub's page](https://docs.github.com/en/actions/reference/
 Without the rule, two steps still guard the apply:
 
 - **`release`, before it:** hashes the saved plan again and exits 1 unless this plan is cleared, so the apply step does not run.
-- **`report`, after it:** sends the hash of the applied plan. The core records a difference as an exception and revokes the token.
+- **`report`, after it:** hashes the file in `--plan` once more and sends the result. The core records a difference as an exception and
+  revokes the token. `report` does not see which file `terraform apply` read, so give all three steps the same saved plan file.
 
 **What they do not cover:** both run inside the workflow. GitHub starts the job at once and gives it the environment's secrets and
 cloud role, whether or not the change is cleared. Whoever can change the workflow can leave the steps out. So require a review for
