@@ -167,7 +167,7 @@ func BadFixtures(t testing.TB) []BadFixture {
 		{"app reads a var", edit(func(m map[string]any) { m["app"] = "ctx.has_forge_app ? 'x' : ''" }), "does not compile"},
 		{"problems from no document", edit(func(m map[string]any) {
 			for _, r := range m["rules"].([]any) {
-				if r.(map[string]any)["id"] == "R021" {
+				if _, ok := r.(map[string]any)["problems"]; ok {
 					r.(map[string]any)["problems"] = "nope"
 				}
 			}
@@ -232,7 +232,7 @@ func LoadCases(t testing.TB) []LoadCase {
 	}
 	const (
 		tool = `,"tools":[{"name":"a.b","target":"none"}]`
-		rule = `,"rules":[{"id":"R900","name":"n","expr":"false","message":"m","hint":"h","order":900}]`
+		rule = `,"rules":[{"id":"EX900","name":"n","expr":"false","message":"m","hint":"h","order":900}]`
 		vars = `,"vars":[{"name":"v","type":"bool","expr":"true"}]`
 	)
 	field := `,"rules":[{"id":"EX002","name":"n","expr":"tool.nope == 1","message":"m","hint":"h","order":502}]`
@@ -246,9 +246,9 @@ func LoadCases(t testing.TB) []LoadCase {
 		{Name: "a rule that reads a field that is not there", Bundles: [][]byte{named("field", field)}, Want: "decide: rule EX002 does not compile"},
 		{Name: "one bundle twice", Bundles: [][]byte{example, example}, Want: `"example" is loaded twice`},
 		{Name: "two bundles with one tool", Bundles: [][]byte{named("one", tool), named("two", tool)}, Want: `tool "a.b" is registered twice`},
-		{Name: "two bundles with one rule", Bundles: [][]byte{named("one", rule), named("two", rule)}, Want: "registered twice: [R900]"},
+		{Name: "two bundles with one rule", Bundles: [][]byte{named("one", rule), named("two", rule)}, Want: "registered twice: [EX900]"},
 		{Name: "two bundles with one variable", Bundles: [][]byte{named("one", vars), named("two", vars)}, Want: `"two" redefines context keys ["v"]`},
-		{Name: "a rule of the core again", Bundles: [][]byte{named("one", strings.ReplaceAll(rule, "R900", "R003"))}, Want: "registered twice: [R003]"},
+		{Name: "a rule of the core again", Bundles: [][]byte{named("one", strings.ReplaceAll(rule, "EX900", "R003"))}, Want: "registered twice: [R003]"},
 		{Name: "two sources of one name", Bundles: [][]byte{named("one", `,"sources":[{"name":"s","version_pointer":"/v","compatible":[1]},{"name":"s","version_pointer":"/v","compatible":[1]}]`)}, Want: "repeated source name"},
 		{Name: "two rules without an order", Bundles: [][]byte{named("one", `,"rules":[{"id":"X1","name":"n","expr":"true","message":"m","hint":"h"},{"id":"X2","name":"n","expr":"true","message":"m","hint":"h"}]`)}, Want: "rule order registered twice"},
 		{Name: "a key that differs only in case", Bundles: [][]byte{named("one", `,"Description":"x"`)}, Accepted: true},
