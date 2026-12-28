@@ -64,12 +64,13 @@ type DoctorEnv struct {
 	CmpServer   string // path of argocd-cmp-server
 	Timeout     time.Duration
 	FreeBytes   func(dir string) (int64, bool)    // free space of the volume holding dir; false when it cannot be read
+	CanWrite    func(path string) bool            // whether the sidecar's user can write to path
 	ReadVersion func(path string) (string, error) // the Argo CD version of the cmp-server binary; nil reads its build information
 	ReadFile    func(string) ([]byte, error)      // the container's cgroup files (doctor_limits.go); nil is os.ReadFile
 }
 
 func osDoctorEnv() DoctorEnv {
-	return DoctorEnv{Get: os.Getenv, LookPath: exec.LookPath, PluginDir: DefaultPluginDir, CmpServer: cmpServerBinary, Timeout: 10 * time.Second, FreeBytes: freeBytes,
+	return DoctorEnv{Get: os.Getenv, LookPath: exec.LookPath, PluginDir: DefaultPluginDir, CmpServer: cmpServerBinary, Timeout: 10 * time.Second, FreeBytes: freeBytes, CanWrite: canWrite,
 		Run: func(ctx context.Context, name string, args ...string) (string, error) {
 			out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 			return strings.TrimSpace(string(out)), err
@@ -591,6 +592,13 @@ func doctorToolsDir(env DoctorEnv, cfg Config, add func(level, name, msg, fix st
 	const name = "tools-dir"
 	if cfg.ToolsDir == "" || checkToolsDir(cfg.ToolsDir, cfg.TokenFile) != nil { // the latter is reported with the settings
 		return
+	}
+	// A render step runs as this user: with the filesystem sandbox off, only a read-only mount keeps it from replacing a program.
+	for _, p := range []string{cfg.ToolsDir, filepath.Join(cfg.ToolsDir, "helm"), filepath.Join(cfg.ToolsDir, "kustomize")} {
+		if env.CanWrite != nil && env.CanWrite(p) {
+			add(levelWarn, name, p+" can be written by the sidecar's user, so a render step could replace a program when the filesystem sandbox is off", "mount the directory read-only (readOnly: true) in the sidecar")
+			break
+		}
 	}
 	file := filepath.Join(cfg.ToolsDir, ToolsVersionFile)
 	fix := "write the version of the Argo CD that helm and kustomize were copied from into it, in one line such as v3.5.13"

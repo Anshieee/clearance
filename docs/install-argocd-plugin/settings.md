@@ -153,6 +153,7 @@ Application cannot set it: what Argo CD passes on from an Application has the pr
 | has a program that may not be executed, is for another architecture, or is a link that leads out of the directory | The same. |
 | is not an absolute path, or holds the token file | The plugin stops at start: `CMP-FAULT-CONFIG`. |
 | has no `argocd-version`, or one of another Argo CD | Renders work; `doctor` warns. |
+| can be written by the sidecar's user, or one of the programs can | The same: mount it read-only. |
 | has an `argocd-version` that cannot be read or is over 256 bytes | Renders work, but none is answered from the pre-render cache; `doctor` warns. |
 
 With [last-known-good](#last-known-good-optional-off-by-default) on, `CMP-FAULT-TOOL` can be answered by the render last

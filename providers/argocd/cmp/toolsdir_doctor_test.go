@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -67,6 +68,23 @@ func TestDoctorToolsDirectory(t *testing.T) {
 			}
 		})
 	}
+	t.Run("can be written", func(t *testing.T) {
+		dir := toolsFixture(t)
+		helm, kustomize := filepath.Join(dir, "helm"), filepath.Join(dir, "kustomize")
+		for _, c := range []struct{ writable, says string }{{dir, dir + " can be written"}, {helm, helm + " can be written"}, {kustomize, kustomize + " can be written"}, {"", ""}} {
+			f := newDoctorFixture(t)
+			f.env[ToolsDirEnv], f.argo = dir, "3.5.12"
+			f.canWrite = func(p string) bool { return p == c.writable }
+			cs, out, code := f.run(t)
+			doctorWant(t, cs, "tools-dir", levelOK, "3.5.12") // the version is still compared
+			if c.says != "" {
+				doctorWant(t, cs, "tools-dir", levelWarn, c.says)
+			}
+			if n := len(doctorFind(cs, "tools-dir")); code != 0 || (n == 2) != (c.says != "") {
+				t.Fatalf("%q: exit %d\n%s", c.writable, code, out)
+			}
+		}
+	})
 	t.Run("holds the token", func(t *testing.T) {
 		f := newDoctorFixture(t)
 		f.env[ToolsDirEnv] = f.dir
@@ -85,4 +103,30 @@ func TestDoctorToolsDirectory(t *testing.T) {
 			t.Fatalf("%s", out)
 		}
 	})
+}
+
+// The check that a real doctor run does, on real files. Root can write whatever the mode says, so as root only the first half holds.
+func TestCanWrite(t *testing.T) {
+	if osDoctorEnv().CanWrite == nil {
+		t.Fatal("a doctor run does not look")
+	}
+	dir := realTemp(t)
+	file := filepath.Join(dir, "helm")
+	writeFile(t, file, "x")
+	if !canWrite(dir) || !canWrite(file) {
+		t.Fatal("this user's own directory and file cannot be written")
+	}
+	if canWrite(filepath.Join(dir, "missing")) {
+		t.Fatal("a missing file can be written")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can write without the permission")
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if err := errors.Join(os.Chmod(file, 0o555), os.Chmod(dir, 0o555)); err != nil {
+		t.Fatal(err)
+	}
+	if canWrite(dir) || canWrite(file) {
+		t.Fatal("without write permission they can still be written")
+	}
 }
