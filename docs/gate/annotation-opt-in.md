@@ -150,11 +150,16 @@ compared as Argo CD hands them to a plugin: in upper case, with any other charac
 
 **A namespace that is labelled before the first sync** needs one more step. Where `<domain>/protected=true` is already on the destination
 namespace and the admission policy's binding denies, the policy also refuses the wait Job: the namespace has no grant yet. The change is
-held and nothing is applied, but the first sync fails instead of waiting ("no params found for policy binding"). With Argo CD's default of
-five retries it ended as failed after a little over five minutes. **After the clearance, sync the Application by hand**, for example with
-`argocd app sync shop`: Argo CD started no sync by itself within four minutes, and a refresh did not start one either. Seen with Argo CD
-3.4.19, 3.5.13 and 3.6.7. A clearance while the first sync still retries was not tested. The agent sets the label only after the first
-clearance, so this concerns only a namespace that somebody labelled earlier.
+held and nothing is applied, but the first sync fails instead of waiting. Argo CD shows this for the Job `clearance-awaiting-approval-...`:
+
+```text
+one or more objects failed to apply, reason: ... denied request: failed to configure binding: no params found for policy binding with `Deny` parameterNotFoundAction
+```
+
+With Argo CD's default of five retries that sync ended as failed after a little over five minutes. **After the clearance, sync the
+Application by hand**, for example with `argocd app sync shop`: Argo CD started no sync by itself within four minutes, and a refresh did
+not start one either. Seen with Argo CD 3.4.19, 3.5.13 and 3.6.7. A clearance while the first sync still retries was not tested. The
+agent sets the label only after the first clearance, so this concerns only a namespace that somebody labelled earlier.
 
 **`argocd app create` needs `--validate=false` for this form.** The Argo CD API server renders an Application before it creates it, and this one does
 not render. This is read from Argo CD's code; no run is recorded for it.

@@ -22,9 +22,10 @@
 # "No object" is not one read: a watch logs every ConfigMap from before the first Application is created, and a check first makes a
 # ConfigMap of its own and waits until the log has it, so a watch that does not run fails the check.
 #
-# Then one leg that RECORDS and does not judge ("seen" lines): the policy on and denying, and a namespace that has the protected label
-# before its first sync. The wait Job should be refused there (providers/argocd/crd/test_admission.py). Does the sync fail, and does
-# Argo CD start again by itself after the clearance?
+# Then, only with ADOPT_RECORDED=1, one leg that RECORDS and does not judge ("seen" lines, about 11 minutes): the policy on and
+# denying, and a namespace that has the protected label before its first sync. The wait Job is refused there
+# (providers/argocd/crd/test_admission.py) and the sync fails. Does Argo CD start again by itself after the clearance?
+# docs/gate/annotation-opt-in.md says what was seen.
 #
 #   ARGOCD_CHART_VERSION, ARGOCD_VERSION   the argo-cd chart, and the Argo CD image tag it must run
 #   IMAGE_TAG        the tag of the local images clearance, clearance-argocd-agent, clearance-cmp and
@@ -32,6 +33,7 @@
 #   KIND_CLUSTER     the kind cluster's name (default clearance)
 #   ARTIFACTS        a directory for the state and every log when a check fails
 #   CMP_CHART_CACHE  a directory that keeps the argo-cd chart's tarball between runs
+#   ADOPT_RECORDED   1: also run the leg that only records
 #   ADOPT_LIMIT      seconds the whole script may take (default 2700): after it every wait ends, so the logs are still collected
 #
 # Prints PASS/FAIL lines and the time each case took; writes a Markdown summary to $GITHUB_STEP_SUMMARY when set. It removes nothing: the
@@ -550,6 +552,7 @@ if until_ok 180 synced child-apps && [ -n "$uid" ] && [ "$(object_uid child-apps
 fi
 
 # ---- recorded, not judged --------------------------------------------------------------------------------------------------------------
+[ "${ADOPT_RECORDED:-}" = 1 ] || exit 0
 begin "recorded: a namespace labelled before its first sync, with the policy denying"
 leg=$SECONDS
 seen() { note "seen [$((SECONDS - leg))s] $*"; }
