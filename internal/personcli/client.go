@@ -40,6 +40,9 @@ type Client struct {
 // ruleNotFresh is the core's refusal of a sign-in that is too old for the action.
 const ruleNotFresh = "DG-AUTH-NOT-FRESH"
 
+// signInNotSent is sign_in_time in that refusal when the identity provider does not say when the person signed in.
+const signInNotSent = "not-sent"
+
 // reusedSession is how much older than its token a sign-in must be to count as a reused session. A sign-in made for the
 // token is seconds to a minute older: the person confirms the code after the password, and the CLI polls.
 const reusedSession = 2 * time.Minute
@@ -55,6 +58,8 @@ type APIError struct {
 	// signed in, so `login --fresh` works with this IdP. OldSession: that sign-in was already old when the token was issued;
 	// the IdP reused a session, so a plain login may give the same old sign-in.
 	SignInTime, OldSession bool
+	// NotSent: the core says that the token has no sign-in time that counts, so no sign-in helps.
+	NotSent bool
 	// RetryAfter is the Retry-After header of the answer ("" when absent), as sent.
 	RetryAfter string
 	// From names the server that answered, for messages ("" is clearance-api).
@@ -146,6 +151,8 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 			Rule   string `json:"rule"`
 			Hint   string `json:"hint"`
 			MaxAge string `json:"max_age"`
+
+			SignInTime string `json:"sign_in_time"`
 		}
 		msg := strings.TrimSpace(string(b))
 		if json.Unmarshal(b, &body) == nil && body.Error != "" {
@@ -156,6 +163,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 		}
 		ae := &APIError{Status: resp.StatusCode, Message: msg, Rule: body.Rule, Hint: body.Hint, MaxAge: body.MaxAge, From: c.Name, RetryAfter: resp.Header.Get("Retry-After")}
 		if ae.Rule == ruleNotFresh {
+			ae.NotSent = body.SignInTime == signInNotSent
 			cl, err := ParseClaims(c.Token)
 			ae.SignInTime = err == nil && !cl.AuthTime.IsZero()
 			ae.OldSession = err == nil && cl.signInAge() > reusedSession
@@ -234,6 +242,8 @@ func mapError(err error) *exitError {
 	var ae *APIError
 	if errors.As(err, &ae) {
 		switch {
+		case ae.Status == 401 && ae.Rule == ruleNotFresh && ae.NotSent:
+			return fail(ExitUnauthorized, "%s%s", ae.Message, hint(ae))
 		case ae.Status == 401 && ae.Rule == ruleNotFresh && ae.OldSession:
 			return fail(ExitUnauthorized, "%s. The identity provider had reused an older sign-in, so `clearance login` alone may not help. Run `clearance login --fresh`, or sign out at the provider in your browser and then run `clearance login`", strings.TrimSuffix(ae.Message, "."))
 		case ae.Status == 401 && ae.Rule == ruleNotFresh && ae.SignInTime:

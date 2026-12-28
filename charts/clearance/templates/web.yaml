@@ -143,6 +143,10 @@ spec:
               value: {{ (kindIs "float64" . | ternary (int64 .) .) | toString | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.gate.freshAuthTokenTime }}
+            - name: CLEARANCE_FRESH_AUTH_TOKEN_TIME
+              value: {{ . | quote }}
+            {{- end }}
             {{- with $w.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

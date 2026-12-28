@@ -383,6 +383,10 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_FRESH_AUTH_DELEGATES
   value: {{ . | quote }}
 {{- end }}
+{{- with .Values.gate.freshAuthTokenTime }}
+- name: CLEARANCE_FRESH_AUTH_TOKEN_TIME
+  value: {{ . | quote }}
+{{- end }}
 {{- with .Values.gate.delegatePersonAllowed }}
 - name: CLEARANCE_DELEGATE_PERSON_ALLOWED
   value: {{ include "clearance.csv" . | quote }}

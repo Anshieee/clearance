@@ -478,6 +478,28 @@ or the pull secret for its image. Without such a hook there is nothing to do.
 `-1000000000`, so the hooks start only after it has ended. A Job that lacks one of the three waits until its deadline (by default a
 little over 24 hours), and the sync then fails.
 
+## 0.81.0: a sign-in time that the provider does not send {#sign-in-time-setting}
+
+This is for an install that sets `gate.freshAuthTier2` or `gate.freshAuthTier3Breakglass`. Without a limit there is nothing to do.
+
+This release changes no answer until you set `gate.freshAuthTokenTime`. **A later release before 1.0 refuses a person whose identity
+provider does not say when they signed in, unless you have set `accept`.** Find out now whether that is your install:
+
+- the core's log has a warning that names `CLEARANCE_FRESH_AUTH_TOKEN_TIME` for each write that passed only on the token's own time;
+- the records of clears and break-glass say `"sign_in_source": "iat"` for the same writes.
+
+If you see one of them, make the provider send `auth_time`, or set `accept`
+([which providers send it](../core/tokens.md#sign-in-time-not-sent)).
+
+**Do not set `refuse` only because you see neither.** With `refuse` and a provider that sends no `auth_time`, nobody can clear a change
+that a limit applies to, and with `gate.freshAuthTier3Breakglass` set nobody can open or close break-glass: the emergency way is closed
+too. First [check with a real sign-in](../core/tokens.md#sign-in-time-check) that the record says `"sign_in_source": "auth_time"`.
+
+**With `refuse`, upgrade the CLIs too.** An older one still says "sign in again" to a person whom a new sign-in does not help.
+
+**Rollback** is open: an older core ignores the setting and reads the records with the new field. An older chart refuses the value it
+does not know, so take it out first.
+
 ## Older releases
 
 The notes for 0.76.0 to 0.77.0 are on [a page of their own](notes-0-76-to-0-77.md):

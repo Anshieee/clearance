@@ -55,6 +55,7 @@ gate:
   freshAuthTier2: 30m
   freshAuthTier3Breakglass: 15m
   freshAuthDelegates: require
+  freshAuthTokenTime: accept
   delegatePersonAllowed: ["user:*@example.com"]
   viasExtra: ["portal"]
   unboundTree: refuse
