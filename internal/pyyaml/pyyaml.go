@@ -83,9 +83,13 @@ func loadAll(text string, next func() *constructor) ([]any, error) {
 // strings and comments, and it is checked first, because the parser reads a whole document before its nodes are counted.
 const maxMarks = 5 * MaxNodes
 
+// marks are the line breaks of YAML 1.1, the marks of flow lists and maps, and the list and key marks that can follow one
+// another on a line.
+var marks = []string{"\n", "\r", "\u0085", "\u2028", "\u2029", ",", ":", "[", "{", "- ", "-\t", "? ", "?\t"}
+
 func dense(text string) error {
-	n := 0
-	for _, mark := range []string{"\n", ",", ":", "[", "{"} {
+	n := -strings.Count(text, "\r\n") // one line break, not two
+	for _, mark := range marks {
 		n += strings.Count(text, mark)
 	}
 	if n > maxMarks {

@@ -279,7 +279,11 @@ func TestLongIntegersAreBounded(t *testing.T) {
 
 // A text of very many short values is refused before it is parsed; one that is only long is not.
 func TestDenseTextIsRefusedFirst(t *testing.T) {
-	for _, s := range []string{"[" + strings.Repeat("1,", maxMarks) + "1]", strings.Repeat("-\n", maxMarks+1), strings.Repeat("{", maxMarks+1)} {
+	line := strings.Repeat("- ", 100) + "a\n"
+	key := strings.Repeat("? ", 100) + "a\n"
+	for _, s := range []string{"[" + strings.Repeat("1,", maxMarks) + "1]", strings.Repeat("-\n", maxMarks+1), strings.Repeat("{", maxMarks+1),
+		strings.Repeat(line, maxMarks/100), strings.Repeat(key, maxMarks/100), strings.Repeat("-\t", maxMarks+1), strings.Repeat("?\t", maxMarks+1),
+		strings.Repeat("-\r", maxMarks+1), strings.Repeat("-\u0085", maxMarks+1), strings.Repeat("-\u2028", maxMarks+1)} {
 		if err := dense(s); kind(err) != "ValueError" {
 			t.Errorf("%.6q...: %v", s, err)
 		}
@@ -289,6 +293,9 @@ func TestDenseTextIsRefusedFirst(t *testing.T) {
 		if _, err := SafeLoadStream(s); kind(err) != "ValueError" {
 			t.Errorf("SafeLoadStream %.6q...: %v", s, err)
 		}
+	}
+	if err := dense(strings.Repeat("a\r\n", maxMarks)); err != nil {
+		t.Errorf("a line that ends with two characters counts twice: %v", err)
 	}
 	if _, err := SafeLoad("a: |\n" + strings.Repeat(" one line, of a long text: with marks\n", 100000)); err != nil {
 		t.Errorf("a long text: %v", err)
