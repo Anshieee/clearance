@@ -8,6 +8,10 @@ def adv(ghsa, *vulns):
     return {"ghsa_id": ghsa, "severity": "medium", "vulnerabilities": [{"package": {"name": n}, "patched_versions": f} for n, f in vulns]}
 
 
+def rev(ghsa, severity, fixed):
+    return {"ghsa_id": ghsa, "severity": severity, "vulnerabilities": [{"package": {"name": "helm.sh/helm/v4"}, "first_patched_version": fixed}]}
+
+
 DOCKERFILE = "ARG HELM_VERSION=v4.2.1\nARG KUSTOMIZE_VERSION=v5.8.1\n"
 WORKFLOWS = {"a.yaml": "env:\n  HELM_VERSION: v3.21.3\n", "b.yaml": "      - uses: azure/setup-helm@abc # v5\n        with:\n          version: v3.21.3\n",
              "c.yaml": "      - uses: azure/setup-helm@abc # v5\n        with:\n          version: ${{ env.HELM_VERSION }}\n"}
@@ -73,8 +77,9 @@ class Report(unittest.TestCase):
 
     def test_behind(self):
         own = {"helm": [adv("GHSA-both", ("helm.sh/helm/v4", "4.3.3"), ("helm.sh/helm/v3", "3.22.2")), adv("GHSA-old", ("helm", "3.6.1"))], "kustomize": []}
-        reviewed = {**self.none, ("helm", (4, 2, 1)): [{"ghsa_id": "GHSA-both", "severity": "medium"}, {"ghsa_id": "GHSA-more", "severity": "high"}]}
-        text = "\n".join(check.problems(self.pinned, self.argo, own, reviewed))
+        reviewed = {**self.none, ("helm", (4, 2, 1)): [rev("GHSA-both", "medium", "4.3.3"), rev("GHSA-more", "high", "4.3.0")]}
+        text = "\n".join(check.problems(self.pinned, self.argo, own, reviewed, details=True))
+        public = "\n".join(check.problems(self.pinned, self.argo, own, reviewed))
         self.assertIn("**CI: helm 3.21.3**", text)
         self.assertIn("**the Argo CD plugin image: helm 4.2.1**", text)
         self.assertIn("4.3.3 in 3.6.7", text)
@@ -82,6 +87,29 @@ class Report(unittest.TestCase):
         self.assertEqual(text.count("[GHSA-both]"), 2)  # once for each pin, though both lists have it
         self.assertEqual(text.count("[GHSA-more]"), 1)
         self.assertNotIn("GHSA-old", text)
+        # The public text: no advisory, no severity, one line for each pin that lacks a fix.
+        for word in ("GHSA", "advisor", "medium", "high"):
+            self.assertNotIn(word, public)
+        self.assertEqual(public.count("a later release has fixes that this version lacks: https://github.com/helm/helm/releases"), 2)
+        self.assertIn("4.3.3 in 3.6.7", public)
+
+    def test_an_advisory_that_names_no_fix(self):
+        own = {"helm": [adv("GHSA-open", ("helm.sh/helm/v4", ""))], "kustomize": []}
+        public = "\n".join(check.problems(self.pinned, {}, own, self.none))
+        self.assertIn("a person has to look", public)
+        self.assertNotIn("GHSA", public)
+        self.assertNotIn("a later release has fixes", public)
+        self.assertIn("GHSA-open", "\n".join(check.problems(self.pinned, {}, own, self.none, details=True)))
+
+        reviewed = {**self.none, ("helm", (4, 2, 1)): [rev("GHSA-open", "high", None)]}
+        public = "\n".join(check.problems(self.pinned, {}, {"helm": [], "kustomize": []}, reviewed))
+        self.assertIn("a person has to look", public)
+        self.assertNotIn("a later release has fixes", public)
+
+    def test_no_workflow_asks_for_the_details(self):
+        import pathlib
+        for p in (pathlib.Path(__file__).parents[2] / ".github/workflows").glob("*.y*ml"):
+            self.assertNotIn("--details", p.read_text(), p.name)
 
     def test_nothing_behind(self):
         pinned = {("the Argo CD plugin image", "helm"): (4, 3, 3), ("the Argo CD plugin image", "kustomize"): (5, 8, 3), ("CI", "helm"): (3, 22, 2)}

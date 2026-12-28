@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Compares the Helm and kustomize versions this repository pins with what Argo CD ships and with published advisories.
 
-    tools/tool-pins/check.py [REPORT]     # needs gh, signed in or with GH_TOKEN; run from the repository's root
+    tools/tool-pins/check.py [--details] [REPORT]     # needs gh, signed in or with GH_TOKEN; run from the repository's root
 
 A pin is behind when
   - the newest patch of one of Argo CD's three newest minor releases ships a newer version of the same major, or
   - a published advisory names a fixed version that the pin does not have.
 Exit 0: no pin is behind. Exit 1: at least one is, and REPORT holds the text for the issue. Exit 2: the check could not be done.
+The text names no advisory, because the issue and the run's log are public before a pin is moved. --details adds the advisories:
+use it on your own machine, never in a workflow.
 
 The advisories come from two lists, because each has some that the other lacks: the project's own, which has a new one first,
 and GitHub's reviewed database. The project's version ranges are free text, so a pin is compared with the fixed versions; of a range only its start is read.
@@ -109,25 +111,31 @@ def advisory(pin, tool, a):
     return None if None in answers else False
 
 
-def problems(pinned, argo, own, reviewed):
-    """The lines of the report. argo: {release: {tool: version}}; own: {tool: advisories}; reviewed: {(tool, version): advisories}."""
+def problems(pinned, argo, own, reviewed, details=False):
+    """The lines of the report; the advisories only with details. argo: {release: {tool: version}}; own: {tool: advisories}; reviewed: {(tool, version): advisories}."""
     out = []
     for (where, tool), pin in sorted(pinned.items()):
         lines = []
         newer = [(r, v[tool]) for r, v in argo.items() if v[tool][0] == pin[0] and v[tool] > pin]
         if newer:
             lines.append("Argo CD ships a newer one: " + ", ".join(f"{show(v)} in {show(r)}" for r, v in newer))
-        seen = set()
+        found, lacks, unread = {}, False, False
         for a in own[tool]:
             hit = advisory(pin, tool, a)
-            if hit is False:
-                continue
-            seen.add(a["ghsa_id"])
-            note = "" if hit else " (it names no fixed version: read it)"
-            lines.append(f"[{a['ghsa_id']}](https://github.com/{REPOS[tool]}/security/advisories/{a['ghsa_id']}), {a['severity']}{note}")
+            if hit is not False:
+                note = "" if hit else " (it names no fixed version: read it)"
+                found[a["ghsa_id"]] = f"[{a['ghsa_id']}](https://github.com/{REPOS[tool]}/security/advisories/{a['ghsa_id']}), {a['severity']}{note}"
+                lacks, unread = lacks or hit is True, unread or hit is None
         for a in reviewed[tool, pin]:
-            if a["ghsa_id"] not in seen:
-                lines.append(f"[{a['ghsa_id']}](https://github.com/advisories/{a['ghsa_id']}), {a['severity']}")
+            fixed = any(v["first_patched_version"] for v in a["vulnerabilities"] if v["package"]["name"] == MODULES[tool].format(pin[0]))
+            lacks, unread = lacks or fixed, unread or not fixed
+            found.setdefault(a["ghsa_id"], f"[{a['ghsa_id']}](https://github.com/advisories/{a['ghsa_id']}), {a['severity']}")
+        if lacks:
+            lines.append(f"a later release has fixes that this version lacks: https://github.com/{REPOS[tool]}/releases")
+        if unread:
+            lines.append("the check could not read everything that is published about this version: a person has to look, with `--details`")
+        if details:
+            lines += found.values()
         if lines:
             out += [f"**{where}: {tool} {show(pin)}**", ""] + [f"- {x}" for x in lines] + [""]
     return out
@@ -144,8 +152,10 @@ def pages(path):
     return [x for page in json.loads(gh(path, "--paginate", "--slurp")) for x in page]
 
 
-def main(report):
+def main(args):
     import pathlib
+    details = "--details" in args
+    report = next((a for a in args if a != "--details"), None)
     workflows = {p.name: p.read_text() for p in sorted(pathlib.Path(".github/workflows").glob("*.y*ml"))}
     pinned = pins(pathlib.Path("providers/argocd/cmp/Dockerfile").read_text(), workflows)
     tags = [r["tag_name"] for r in json.loads(gh("repos/argoproj/argo-cd/releases?per_page=100")) if not r["prerelease"] and not r["draft"]]
@@ -161,11 +171,12 @@ def main(report):
     for r, v in argo.items():
         print(f"Argo CD {show(r)}: helm {show(v['helm'])}, kustomize {show(v['kustomize'])}")
     print(f"advisories read: helm {len(own['helm'])}, kustomize {len(own['kustomize'])}")
-    lines = problems(pinned, argo, own, reviewed)
+    lines = problems(pinned, argo, own, reviewed, details)
     if not lines:
         print("no pin is behind")
         return 0
     text = "\n".join(["A tool version that this repository pins is behind.", ""] + lines + [
+        "For the details, run `python3 tools/tool-pins/check.py --details` on your own machine, with `gh` signed in.",
         "The image's pins, with their checksums, are in `providers/argocd/cmp/Dockerfile`; CI's Helm is in `.github/workflows/`.",
         "Before you move the image's Helm or kustomize, run the parity suite (`docs/gate/render-any-source.md`): another version can render another object.", ""])
     print("\n" + text)
@@ -176,7 +187,7 @@ def main(report):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else None))
+        sys.exit(main(sys.argv[1:]))
     except Exception as e:  # Python would exit with 1, which means "a pin is behind"
         print(f"the check could not be done: {type(e).__name__}: {e}", file=sys.stderr)
         sys.exit(2)

@@ -2,6 +2,7 @@ name: tool-pins
 # Once a week: are the Helm and kustomize versions this repository pins (the Argo CD plugin's image, CI) behind what Argo CD
 # ships, or behind a published advisory? tools/tool-pins/check.py has the rule. A pin that is behind opens an issue, and so does
 # a check that could not be done; while the issue is open, it is changed when the findings change, with a comment that says so.
+# The issue and the log are public, so they name no advisory; the script has an option for that, which no workflow uses.
 # It moves no version: another Helm or kustomize can render another object, so a person looks first.
 #
 # On a pull request that changes the check, its tests run, not the check: a new advisory is not that pull request's doing. Not a required check.
