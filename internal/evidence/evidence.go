@@ -193,6 +193,19 @@ type Provider struct {
 	Conformance string `json:"conformance,omitempty"`
 }
 
+// ProviderName is the name of the provider that wrote a record. A sealed record holds {name, version} there; a plain name
+// counts too. It is "" when there is none.
+func ProviderName(rec map[string]any) string {
+	switch p := rec["provider"].(type) {
+	case map[string]any:
+		name, _ := p["name"].(string)
+		return name
+	case string:
+		return p
+	}
+	return ""
+}
+
 func (p Provider) value() map[string]any {
 	v := map[string]any{"name": p.Name, "version": p.Version}
 	if p.Conformance != "" {
