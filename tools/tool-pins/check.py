@@ -176,7 +176,7 @@ def main(args):
         print("no pin is behind")
         return 0
     text = "\n".join(["A tool version that this repository pins is behind.", ""] + lines + [
-        "For the details, run `python3 tools/tool-pins/check.py --details` on your own machine, with `gh` signed in.",
+        "For the details, run `python3 tools/tool-pins/check.py --details` on your own machine, with `gh` signed in. Run it again before you choose the version: this text does not change with every new finding.",
         "The image's pins, with their checksums, are in `providers/argocd/cmp/Dockerfile`; CI's Helm is in `.github/workflows/`.",
         "Before you move the image's Helm or kustomize, run the parity suite (`docs/gate/render-any-source.md`): another version can render another object.", ""])
     print("\n" + text)
