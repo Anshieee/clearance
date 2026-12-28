@@ -93,8 +93,10 @@ exit 1 writes one of these and a newline to the file, and nothing else.
   killed outright (`SIGKILL`, out of memory) writes nothing, and neither does wrong usage (exit 2). An ordinary stop signal gives
   `failed`.
 - When an old key is dropped from a stream, the notes it signed no longer count, and the stored count of attested records is then
-  higher than what the other notes give. That alone is `stream_key_unlisted`. The stored count must be the largest size among the
-  verified notes and the unlisted ones; any other count is `stream_not_verified`.
+  higher than what the other notes give. That alone is `stream_key_unlisted`. The stored count must be what the verified notes
+  alone give, or the largest size among the verified notes and the unlisted ones; any other count is `stream_not_verified`.
+- A note that is signed by an unlisted key is not compared with the records, because nobody vouches for it. So it is
+  `stream_key_unlisted` also when its root does not match them.
 - The file is written in place: what was in it is gone, and it is made when it is not there. When it cannot be written, stderr says
   so and the exit code stays 1. On success (exit 0) and for wrong usage (exit 2) it is not touched.
 
