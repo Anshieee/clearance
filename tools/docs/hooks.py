@@ -31,13 +31,19 @@ charts are published, REGISTRY or $CLEARANCE_REGISTRY) and {{ clearance_repo }} 
 The hook fills them in the page body, its front matter, its Markdown copy and so the bundles, so a copy-paste prompt
 is pinned to the release the docs were built for. The build fails on a placeholder it cannot fill: any {{ clearance... }}
 left after filling (a typo or a spacing variant), or any at all when the tag is not vX.Y.Z ("main", a prerelease).
+
+The lists of settings (docs/install/settings/*.md) mark each setting that the release does not have yet (settings_ahead.py).
 """
 import html
 import logging
 import os
 import posixpath
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import settings_ahead  # noqa: E402
 
 AUDIENCES = ("evaluate", "operate", "author", "audit")
 BUNDLE_TOKEN_LIMIT = 40000
@@ -80,7 +86,6 @@ def release_tag(root):
     return "v" + version.lstrip("v") if version else "main"
 
 
-NAMES_SINCE = (0, 79, 0)  # the first chart with the setting names the pages use (docs/deprecations.md)
 REGISTRY = "ghcr.io/jfillman"  # where a release's images and charts are published; one place to change it
 # A known name, a typo or a spacing variant ({{clearance_tag}}, {{ clearance tag }}, {{ clearance_ tag }}): any {{ }}
 # whose first word starts with "clearance" and no letter follows it ({{ steps.hold.outputs.clearance }} is not ours).
@@ -199,22 +204,17 @@ def on_startup(command=None, dirty=None, **kwargs):
     _state["pages"] = []
 
 
-def names_notice(tag):
-    """The released chart version, while it does not know the setting names the pages use; else ''. The site is built
-    from main, so it can be ahead of the latest release (docs-release.yaml builds it again after each release)."""
-    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
-    return tag[1:] if m and tuple(map(int, m.groups())) < NAMES_SINCE else ""
-
-
-def on_config(config, **kwargs):
-    # overrides/main.html draws it at the top of every page.
-    config["extra"]["clr_names_released"] = names_notice(release_tag(Path(config["config_file_path"]).parent))
-    config["extra"]["clr_names_since"] = ".".join(map(str, NAMES_SINCE))
-    return config
-
-
 def on_pre_build(config=None, **kwargs):
     _state["pages"] = []
+    root = Path(config["config_file_path"]).parent
+    tag = release_tag(root)
+    try:
+        schema = settings_ahead.release_schema(root, tag, bool(os.environ.get("CLEARANCE_RELEASE_TAG", "").strip()))
+    except ValueError as exc:
+        raise BuildFailure(str(exc))
+    if schema is None:
+        log.info("no tag %s here: the lists of settings are not compared with a release", tag)
+    _state["schema"] = schema
 
 
 def on_nav(nav, config=None, files=None, **kwargs):
@@ -230,6 +230,9 @@ def on_page_markdown(markdown, page, config, files, **kwargs):
             page.meta[key] = fill_meta(page.meta[key], tag, f"{page.file.src_uri} front matter {key}")
         # content_string also serves generated pages (the /e/ error pages from hooks_errors.py have no file on disk).
         source = fill_release(page.file.content_string, tag, page.file.src_uri)
+        if _state.get("schema") and settings_ahead.PAGES.fullmatch(page.file.src_uri):
+            markdown = settings_ahead.mark(markdown, _state["schema"], tag)
+            source = settings_ahead.mark(source, _state["schema"], tag)
     except ValueError as exc:
         raise BuildFailure(str(exc))
     copy = markdown_copy(source, here_text(config, page.meta))

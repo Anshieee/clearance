@@ -115,7 +115,7 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	if closed {
 		return ErrClosed
 	}
-	t := &tx{s: s, head: head, changes: map[string]store.Change{}, cleared: map[string]bool{}, tokens: map[string]store.Token{},
+	t := &tx{s: s, head: head, measured: store.Measured{Sender: store.SenderOf(ctx)}, changes: map[string]store.Change{}, cleared: map[string]bool{}, tokens: map[string]store.Token{},
 		feeds: map[string]store.Feed{}, atts: map[string]store.Attestation{}, packets: map[string]store.Packet{}, glass: map[string]store.Breakglass{}, last: map[[3]string]store.LastApplied{}, commits: map[[6]string]store.CommitChange{}, requests: map[requestKey]store.DeploymentRequest{}, trees: map[string]store.TreePeople{}}
 	defer func() {
 		t.mu.Lock()
@@ -129,7 +129,7 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.records = append(s.records, t.records...)
-	s.written.Add(t.written)
+	s.written.Add(t.measured)
 	s.head = t.head
 	for id, c := range t.changes {
 		s.changes[id] = c
@@ -197,7 +197,7 @@ type tx struct {
 	done     bool
 	head     evidence.Checkpoint
 	records  [][]byte
-	written  []store.WrittenKey // the labels of records, counted only if the transaction commits
+	measured store.Measured // who writes and what, counted only if the transaction commits
 	changes  map[string]store.Change
 	cleared  map[string]bool
 	defs     *[]store.Definition
@@ -236,7 +236,7 @@ func (t *tx) Append(ctx context.Context, event store.Event, w evidence.Writer) (
 		return nil, err
 	}
 	t.records = append(t.records, full)
-	t.written = append(t.written, store.WrittenKeyOf(rec, w))
+	t.measured.Records = append(t.measured.Records, store.WrittenRecord{Key: store.WrittenKeyOf(rec, w), Bytes: len(full)})
 	t.head = evidence.Checkpoint{Count: t.head.Count + 1, Head: rec["hash"].(string)}
 	return rec, nil
 }
@@ -250,6 +250,7 @@ func (t *tx) PutChange(ctx context.Context, c store.Change) error {
 		return errors.New("memory: change record is not JSON")
 	}
 	c.Record = bytes.Clone(c.Record)
+	t.measured.Changes = append(t.measured.Changes, len(c.Record))
 	// pg.py's upsert: an existing change keeps its app, env, repo, pr and head; state, expiry and record move.
 	if old, ok := t.change(c.ID); ok {
 		if old.State == store.StateCleared {
@@ -680,29 +681,30 @@ func (v view) recordsFrom(from int64, limit int) ([]store.Record, error) {
 	return out, nil
 }
 
-func (s *Store) EventRecord(ctx context.Context, provider, kind, source, eventID string) (store.Record, error) {
+func (s *Store) EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	v, err := s.view()
 	if err != nil {
 		return nil, err
 	}
-	return v.eventRecord(provider, kind, source, eventID)
+	return v.eventRecord(provider, kind, source, eventID, outside)
 }
 
-func (t *tx) EventRecord(ctx context.Context, provider, kind, source, eventID string) (store.Record, error) {
+func (t *tx) EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	v, err := t.view()
 	if err != nil {
 		return nil, err
 	}
-	return v.eventRecord(provider, kind, source, eventID)
+	return v.eventRecord(provider, kind, source, eventID, outside)
 }
 
-func (v view) eventRecord(provider, kind, source, eventID string) (store.Record, error) {
+func (v view) eventRecord(provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	for _, b := range v.records {
 		r := decode(b)
 		src, _ := r["source"].(map[string]any)
 		p, _ := r["provider"].(map[string]any)
 		name, _ := src["name"].(string)
-		if id, ok := src["event_id"].(string); ok && id == eventID && name == source && p["name"] == provider && r["tool"] == kind {
+		if id, ok := src["event_id"].(string); ok && id == eventID && name == source && p["name"] == provider && r["tool"] == kind &&
+			evidence.FromAnotherCluster(r) == outside {
 			return r, nil
 		}
 	}

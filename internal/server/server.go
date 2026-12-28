@@ -100,7 +100,8 @@ type Options struct {
 	}
 	// SyncReceive turns on the receiver (C-24): POST /v1/sync/entries, with these limits. nil: off, and the route is a 404.
 	// The core starts with it only if a provider's routes list sync.entries (a registered appender, which applies to
-	// POST /v1/sync/entries only) or CLEARANCE_ADMINS names someone (who registers mirrored streams); the core checks at start.
+	// POST /v1/sync/entries only) or CLEARANCE_ADMINS or
+	// CLEARANCE_SYNC_REGISTRARS names someone (who registers mirrored streams); the core checks at start.
 	SyncReceive *syncrecv.Config
 	// SyncAdmins are the principal globs (CLEARANCE_ADMINS) that register mirrored streams and read any of them (C-25).
 	SyncAdmins []string
@@ -175,6 +176,8 @@ type Server struct {
 	// recordsLimit is the per-sender bucket of POST /v1/records (nil: no limit); rejected counts its refusals.
 	recordsLimit *senderLimiter
 	rejected     recordsRejected
+	// ignored counts the reports recorded and not acted on (reportscope.go).
+	ignored reportsIgnored
 
 	// refused limits how many refusals of one packet delivery are written to the chain an hour (P-1).
 	refused hourly
@@ -281,6 +284,7 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		}
 	}
 	s.mountServices()
+	s.warnUnscopedReporters()
 	if s.sync != nil {
 		s.mux.HandleFunc("POST "+SyncEntriesPath, s.syncEntries)
 		if _, ok := opt.Store.(store.SyncReader); ok { // a store that does not hold mirrored streams serves the entries route only
@@ -418,7 +422,7 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		t0 := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
 		box := &principalBox{}
-		ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), boxKey{}, box), handlerTimeout(r))
+		ctx, cancel := context.WithTimeout(store.FromRequest(context.WithValue(r.Context(), boxKey{}, box)), handlerTimeout(r))
 		defer cancel()
 		next.ServeHTTP(sw, r.WithContext(ctx))
 		if sw.status == 0 {

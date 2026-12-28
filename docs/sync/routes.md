@@ -381,8 +381,8 @@ is an optional advisory object whose content this version does not fix.
 
 ## Registering a stream
 
-`PUT /v1/sync/streams/{id}` is an admin's route (`CLEARANCE_ADMINS`; anyone else is `403`). A stream no one registered cannot be
-created by a first write.
+`PUT /v1/sync/streams/{id}` is for an admin (`CLEARANCE_ADMINS`) or a [registrar](#registrars); anyone else is `403`. A stream no one
+registered cannot be created by a first write.
 
 <!-- schema:streamRegistration -->
 ```json
@@ -421,9 +421,28 @@ request is `403`. A client that does not know the field drops the readers when i
 The same registration again (an absent `readers` and `[]` are equal) changes nothing and records nothing. The keys, the principals
 and the readers may be replaced (a key rotation, a new sender identity), and each replacement is recorded; the origin, the binding and the anchor are what pin the chain and are
 never changed (`409`; register a new id). The registration is recorded in the chain, in the transaction that stores it, as a
-`sync.stream.register` record (`principal`: the admin; `sync`: the stream, origin, binding, keys, principals and the anchor with its
+`sync.stream.register` record (`principal`: the caller; `sync`: the stream, origin, binding, keys, principals and the anchor with its
 frontier, and `readers` when the list before or after the change is not empty, so clearing it is recorded as `[]`). Nothing
 deletes a stream.
+
+### Registrars
+
+`CLEARANCE_SYNC_REGISTRARS` (chart `sync.receive.registrars`, **beta**, empty by default) lists principal globs that may register
+streams without being an admin, for a program that does it. The list gives that one route. It does not give the state or the
+records of a stream, and no admin right over changes, exceptions, credentials or the core's own keys. An entry of wildcards only
+(`*`, `**`, `[!x]*`) is refused at start; one with any other character is accepted, also `*/*`, which names every workload.
+clearance-api does not read the list.
+
+**A registrar has full control over who uses the streams of this core.** A registration names a stream's keys, writers and
+readers, and a new one replaces them. So a registrar can:
+
+- name itself a reader, and read every stream;
+- put in its own key and name itself a writer, and add records to a stream;
+- take out the real sender, whose next request is `403`.
+
+It cannot change a stream's origin, binding or anchor, or a stored record. Each registration that changes something is recorded
+with its caller. The answer also tells it a stream's head when it sends the same registration again, and that an id is taken
+(`409`). Give the right to a program of your own, with an identity that nothing else uses.
 
 ## Limits
 
