@@ -21,7 +21,7 @@ directory:
       members: ["user:alice"]
 gate:
   protectedEnvironments: ["other-cluster/*"]
-  ownerFallback: team-apps
+  ownerFallback: group:default/team-apps   # as the directory reports it
 api:
   auditors: ["clearance-test/tester"]
   feedReaders:

@@ -70,6 +70,14 @@ class Answers(unittest.TestCase):
         self.assertNotEqual(a, adopt.normal_source("b", app("b", [("adopt", "true")] + other, mark)))
         self.assertNotEqual(a, adopt.normal_source("b", app("b", other, mark, shape="sources")))
 
+    def test_same_source_reads_the_sources(self):
+        def of(text):
+            return adopt.normal_source("a", app("a", [("sources", text)]))
+        one, two = '{"repoURL": "u", "path": "p"}', '{"repoURL": "u", "path": "q"}'
+        self.assertEqual(of(f"[{one}]"), of('[{"path":"p","repoURL":"u"}]'))
+        self.assertNotEqual(of(f"[{one}]"), of(f"[{two}]"))
+        self.assertNotEqual(of(f"[{one},{two}]"), of(f"[{two},{one}]"))  # the order of the sources counts
+
     def test_digests(self):
         change = {"objects": [{"kind": "ConfigMap", "name": "x", "digest": "sha256:1"}]}
 

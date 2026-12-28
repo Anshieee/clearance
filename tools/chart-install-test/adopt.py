@@ -106,11 +106,14 @@ def held_since(state, app, env):
 
 
 def normal_source(app_name, app):
-    """The shape and the plugin source, with the one value that has to differ (the app's name) taken out."""
+    """The shape and the plugin source, with the one value that has to differ (the app's name) taken out. The `sources` text is
+    read: the agent keeps it as the adoption form had it, so the keys of an item may stand in another order."""
     src = json.loads(json.dumps(plugin_source(app)))
     for p in src["plugin"]["parameters"]:
         if p["name"] == "app" and p["string"] == app_name:
             p["string"] = "<app>"
+        elif p["name"] == "sources":
+            p["string"] = json.loads(p["string"])
     marks = {k: v for k, v in (app["metadata"].get("annotations") or {}).items() if k.endswith("/switched")}
     return {"shape": "source" if app["spec"].get("source") else "sources", "source": src, "marks": marks}
 

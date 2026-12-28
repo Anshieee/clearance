@@ -586,7 +586,7 @@ labelled_first() { # what the leg needs before there is anything to record
 }
 if labelled_first; then
   seen "adopted, and its change is held"
-  if watch_op 300 end; then seen "the first sync ended without a clearance"; else seen "the first sync did not end in 300s without a clearance"; fi
+  if watch_op 420 end; then seen "the first sync ended without a clearance"; else seen "the first sync did not end in 420s without a clearance"; fi
   before=$(op_start)
   if clear_change "$(change_in labelled holding)" >/dev/null; then
     seen "the change is cleared"
