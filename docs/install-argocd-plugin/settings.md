@@ -125,14 +125,18 @@ cost more than that, and alert on `LAST-KNOWN-GOOD served`.
 
 The plugin's image has one Helm and one kustomize. Argo CD ships its own, and two versions can render the same chart a
 little differently, so an Application can change in a small way on the day it becomes gated. What a person clears is what is
-applied either way. With `CLEARANCE_CMP_TOOLS_DIR` the plugin takes both programs from a directory that you fill from your
+applied either way. With `CLEARANCE_CMP_TOOLS_DIR` the plugin takes both programs from a directory that is filled from your
 Argo CD's image. The setting is **beta**: it can still change before 1.0.
+
+**The documented installs do this**, except the one for OpenShift GitOps: an init container copies the two programs into a
+volume of its own when the pod starts, and the sidecar mounts it read-only ([the sidecar](sidecar.md#the-sidecar)). Use it in
+every new install. Without the setting everything works as before, with the image's programs.
 
 **Not proven on OpenShift GitOps yet.** The programs of the upstream Argo CD 3.4.19, 3.5.13 and 3.6.7 run in the plugin's
 image. Those that OpenShift GitOps ships have not been tried: they can need libraries that the plugin's image does not have, and
 then every render fails with `CMP-FAULT-TOOL`.
 
-**None of the installs in this guide fills the directory yet**, so you add that part yourself. The directory holds:
+The directory holds:
 
 | File | What it is |
 |---|---|
@@ -141,7 +145,10 @@ then every render fails with `CMP-FAULT-TOOL`.
 
 Mount it **read-only** in the sidecar, and keep nothing else in it: every render step may read it, and a step that could write
 there could replace the program that the next one runs. It must not be `/var/run/argocd` (`var-files`), which the sidecar can
-write. Copy the three files again with every upgrade of Argo CD.
+write. The three files must be those of the Argo CD that runs. The init container copies them again whenever the pod is
+replaced, so with the Helm chart and the plain manifests an upgrade of Argo CD needs no extra step; with the Argo CD Operator
+you change the init container's image yourself. An upgrade can change renders:
+[Before you upgrade Argo CD](operating.md#before-you-upgrade-argo-cd).
 
 The setting covers every step that uses the two programs, `clearance-cmp parity` and `doctor`. `git` stays the image's. An
 Application cannot set it: what Argo CD passes on from an Application has the prefix `ARGOCD_ENV_` or `PARAM_`.

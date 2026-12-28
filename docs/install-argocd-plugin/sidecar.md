@@ -139,7 +139,7 @@ plugin runs is fenced in:
 
 | You need | Detail |
 |---|---|
-| **Argo CD 3.4 to 3.6** | Use at least the patch 3.4.19 on 3.4, 3.5.13 on 3.5, or 3.6.7 on 3.6: they fix two critical faults of Argo CD ([GHSA-43vj-mr2c-f2gw](https://github.com/argoproj/argo-cd/security/advisories/GHSA-43vj-mr2c-f2gw), [GHSA-32j2-vqvw-hj3m](https://github.com/argoproj/argo-cd/security/advisories/GHSA-32j2-vqvw-hj3m)). Tested on every change under **Argo CD v3.4.19, v3.5.13 and v3.6.7**: CI installs the image with the official `argo-cd` chart (10.2.2 and 10.11.7 with `global.image.tag` set to the patch, and 10.20.14) and [the example values](../examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](../gate/plugin.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.3.3 and kustomize v5.8.3. The three Argo CD versions have the same kustomize; 3.6.7 has the same Helm, 3.5.13 has 4.2.1 and 3.4.19 has 3.19.4 ([what a difference means](../gate/render-any-source.md#the-parity-suite), finding 1). The parity suite ([gate.md](../gate/render-any-source.md#the-parity-suite)) compared its render with the repo-server's own of every Application of four Argo CD 3.5.13 instances of a development lab, with these versions ([result](../gate/render-any-source.md#the-parity-suite)); it has not been run on 3.4.19 or 3.6.7. The conformance job checks that the plugin works under each version, not that its render matches that version's own Helm. A render differs between Helm majors (a `null` in a values file, for one), between Helm 4.2 and 4.3 (blank lines at the end of a text), and between kustomize patches (5.8.2 changed how a `secretGenerator` merges a Secret's `stringData`), so run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
+| **Argo CD 3.4 to 3.6** | Use at least the patch 3.4.19 on 3.4, 3.5.13 on 3.5, or 3.6.7 on 3.6: they fix two critical faults of Argo CD ([GHSA-43vj-mr2c-f2gw](https://github.com/argoproj/argo-cd/security/advisories/GHSA-43vj-mr2c-f2gw), [GHSA-32j2-vqvw-hj3m](https://github.com/argoproj/argo-cd/security/advisories/GHSA-32j2-vqvw-hj3m)). Tested on every change under **Argo CD v3.4.19, v3.5.13 and v3.6.7**: CI installs the image with the official `argo-cd` chart (10.2.2 and 10.11.7 with `global.image.tag` set to the patch, and 10.20.14) and [the example values](../examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](../gate/plugin.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.3.3 and kustomize v5.8.3. The three Argo CD versions have the same kustomize; 3.6.7 has the same Helm, 3.5.13 has 4.2.1 and 3.4.19 has 3.19.4 ([what a difference means](../gate/render-any-source.md#the-parity-suite), finding 1). The parity suite ([gate.md](../gate/render-any-source.md#the-parity-suite)) compared its render with the repo-server's own of every Application of four Argo CD 3.5.13 instances of a development lab, with these versions ([result](../gate/render-any-source.md#the-parity-suite)); it has not been run on 3.4.19 or 3.6.7. A render differs between Helm majors (a `null` in a values file, for one), between Helm 4.2 and 4.3 (blank lines at the end of a text), and between kustomize patches (5.8.2 changed how a `secretGenerator` merges a Secret's `stringData`). The installs below, except the one for OpenShift GitOps, therefore [copy both programs out of your Argo CD's image](settings.md#helm-and-kustomize-from-argo-cd-optional), and the conformance job compares the plugin's render with Argo CD's own under each version. Still run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
 | **A reachable Clearance core** | `CLEARANCE_URL`, an http(s) URL the repo-server pod can reach, ideally https terminated at a route. The core must run a release that has the deployment gate ([install.md](../install.md)). The core's `NetworkPolicy` (`networkPolicy.core.from`) must allow the repo-server's namespace, and your own egress rules must let the repo-server pod reach the core and the chart repositories. |
 | **A verifier token** | The plugin registers changes, which only a **verifier** may do ([core.md](../core/configuration.md#configuration), `CLEARANCE_VERIFIERS`). There is no secret to create: the plugin's identity is the **repo-server's service account**, and its credential is a *projected service-account token* with the audience `clearance` (the core's `CLEARANCE_AUDIENCE`), which the kubelet mints and rotates. The core authenticates it by TokenReview as `<namespace>/<serviceaccount>` ([install.md](../install/chart.md#install), "A caller's pod mounts its token"). So the one thing to do on the core is to list that principal as a verifier, for example `argocd/argocd-repo-server` (the chart names the account `<release>-repo-server`; the plain manifests `argocd-repo-server`). A repo-server on another cluster is a "foreign" caller: set `CLEARANCE_FOREIGN_ISSUER`, `_CLUSTER`, `_SERVICE_ACCOUNTS` and `_JWKS_URL` for one such cluster, or `CLEARANCE_FOREIGN_CLUSTERS` (chart `foreignClusters`) for several: the core trusts each cluster's issuer for only the service accounts that entry lists, and names the caller `<cluster>/<namespace>/<serviceaccount>`, for example `eks-prod/argocd-apps/argocd-apps-repo-server` ([core.md](../core/configuration.md#configuration)). |
 | **The gitops repository** | Argo CD fetches it as the plugin's source, with its own credentials. The sidecar mounts **no** repository credential. The AppProject's `sourceRepos` must list it as for any Application. |
@@ -157,26 +157,60 @@ The sidecar is a container of the repo-server pod:
   baked in, so no `argocd-cmp-cm` ConfigMap is needed), on Red Hat Universal Base Image 9 minimal, which has glibc;
 - **command**: `/var/run/argocd/argocd-cmp-server`, the binary the repo-server's `copyutil` init container copies into the
   shared `var-files` volume. It is the repo-server image's own: static in upstream Argo CD, linked against glibc in
-  OpenShift GitOps. The image runs both, so the sidecar needs no other init container (CI starts a glibc-linked
+  OpenShift GitOps. The image runs both, so this binary needs no init container of yours (CI starts a glibc-linked
   `argocd-cmp-server` in the built image: `tools/cmp-glibc-smoke.sh`);
+- **init container** `copy-argocd-tools` (not in the OpenShift GitOps example): copies `helm` and `kustomize` out of your
+  Argo CD's image into a volume of its own, `argocd-tools`, and writes that Argo CD's version beside them, so the plugin
+  renders with the versions of your Argo CD ([why](settings.md#helm-and-kustomize-from-argo-cd-optional)). It runs without
+  root, without capabilities and on a read-only root filesystem. If a program is missing or a copy fails, the pod does not
+  start (`Init:Error` or `Init:CrashLoopBackOff`; `kubectl logs <pod> -c copy-argocd-tools` says why), and in a rolling update
+  the old pod keeps running. **Use it in every new install.** In an install that already gates Applications a render can
+  change, so read [Before you upgrade Argo CD](operating.md#before-you-upgrade-argo-cd) first: the same check fits;
 - **user** 999, read-only root filesystem, no capabilities, no privilege escalation;
 - **volumes**: `var-files` at `/var/run/argocd` and `plugins` at `/home/argocd/cmp-server/plugins` (both are defined by
   Argo CD's own repo-server; this is how the repo-server finds the plugin's socket), a writable emptyDir at `/tmp`
-  (the render's work directory and the cache), and the projected token at `/var/run/secrets/tokens` (read-only);
+  (the render's work directory and the cache), the projected token at `/var/run/secrets/tokens` (read-only), and
+  `argocd-tools` at `/opt/argocd-tools` (read-only: no render step can replace a program);
 - **settings**: environment variables ([all settings](settings.md)).
 
 Only this container mounts the clearance token. The Argo CD containers do not.
 
 ### With the official `argo-cd` Helm chart
 
-Add this to the values of the `argo-cd` chart (value names checked against chart 10.x; `repoServer.extraContainers` and
-`repoServer.volumes` are the chart's own keys, and the chart already defines the `var-files` and `plugins` volumes and
-the `copyutil` init container). The same values with the [metrics container](operating.md#metrics-and-alerts-optional-off-by-default)
+Add this to the values of the `argo-cd` chart (value names checked against chart 10.x; `repoServer.initContainers`,
+`repoServer.extraContainers` and `repoServer.volumes` are the chart's own keys, and the chart already defines the `var-files`
+and `plugins` volumes and the `copyutil` init container). Each key is a list, and Helm replaces a list whole: if you have
+your own entries, add these to them. The same values with the [metrics container](operating.md#metrics-and-alerts-optional-off-by-default)
 are [`docs/examples/argo-cd-repo-server-values.yaml`](../examples/argo-cd-repo-server-values.yaml), the file CI installs
 under each tested Argo CD version ([Prerequisites](#prerequisites)):
 
 ```yaml
 repoServer:
+  # Copies helm and kustomize out of Argo CD's own image, so that the plugin renders with the versions of your Argo CD
+  # (docs/install-argocd-plugin/settings.md, "Helm and kustomize from Argo CD"). If the copy fails, the pod does not start.
+  initContainers:
+    - name: copy-argocd-tools
+      # The image that the repo-server runs. This is how the chart itself writes it, and the chart fills it in.
+      image: '{{ default .Values.global.image.repository .Values.repoServer.image.repository }}:{{ default (include "argo-cd.defaultTag" .) .Values.repoServer.image.tag }}'
+      imagePullPolicy: '{{ default .Values.global.image.imagePullPolicy .Values.repoServer.image.imagePullPolicy }}'
+      command: [sh, -ec]
+      args:
+        - |
+          cp -f /usr/local/bin/helm /usr/local/bin/kustomize /opt/argocd-tools/
+          argocd version --client --short > /opt/argocd-tools/argocd-version
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+        seccompProfile: {type: RuntimeDefault}
+      resources:
+        # The two programs are 70 to 80 MB. Set no ephemeral-storage limit: it would hold for the whole pod, caches included.
+        requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 100Mi}
+        limits: {memory: 256Mi}
+      volumeMounts:
+        - {name: argocd-tools, mountPath: /opt/argocd-tools}
   extraContainers:
     - name: clearance-cmp
       image: ghcr.io/jfillman/clearance-cmp@sha256:<digest of the release you pin>
@@ -198,6 +232,8 @@ repoServer:
         # The PreSync wait Job's image: needed the first time a change is held for people.
         - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
         - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+        # Render with the helm and kustomize of your Argo CD, which copy-argocd-tools copies.
+        - {name: CLEARANCE_CMP_TOOLS_DIR, value: /opt/argocd-tools}
       resources:
         requests: {cpu: 50m, memory: 128Mi}
         # 4 renders at once x 512Mi per step, plus 512Mi for the plugin and the cmp-server (Render limits, below)
@@ -207,8 +243,10 @@ repoServer:
         - {name: plugins, mountPath: /home/argocd/cmp-server/plugins}
         - {name: cmp-tmp, mountPath: /tmp}
         - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+        - {name: argocd-tools, mountPath: /opt/argocd-tools, readOnly: true}
   volumes:
     - {name: cmp-tmp, emptyDir: {}}
+    - {name: argocd-tools, emptyDir: {}}
     - name: clearance-token
       projected:
         sources:
@@ -223,7 +261,10 @@ global:
 
 If the core is reached by a name your DNS does not serve, the chart's `global.hostAliases` adds the same entries to
 every Argo CD pod (the chart has no repo-server-only key). `repoServer.volumes` here are pod volumes: the repo-server's
-main container does not mount `cmp-tmp` or the token, because `repoServer.volumeMounts` is not set.
+main container does not mount `cmp-tmp`, `argocd-tools` or the token, because `repoServer.volumeMounts` is not set.
+
+The init container's image is the one the repo-server runs, whatever you set in `global.image` or `repoServer.image`, so an
+upgrade of the chart or of the tag brings the new programs along by itself.
 
 The repo-server is single-purpose; give it a `NetworkPolicy` that allows egress to the core, to DNS, to the gitops
 host (Argo CD's own) and to the hosts in `CLEARANCE_CHART_REPOS`, if you restrict egress.
@@ -285,29 +326,38 @@ For an Argo CD installed and managed by the community [Argo CD Operator](https:/
 (`argoproj-labs/argocd-operator`, the `ArgoCD` resource).
 
 - **Add the sidecar through the `ArgoCD` resource.** The operator owns the repo-server Deployment and reverts a patch of
-  it. Add the container in `spec.repo.sidecarContainers` and the volumes in `spec.repo.volumes` of
+  it. Add the init container in `spec.repo.initContainers`, the container in `spec.repo.sidecarContainers` and the volumes in
+  `spec.repo.volumes` of
   [`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`](../examples/argocd-operator/argocd-clearance-cmp.yaml) to your
-  `ArgoCD` resource (use your resource's name and namespace). The sidecar definition is the same as in
-  [On OpenShift GitOps](#on-openshift-gitops). The projected token has audience `clearance`, as everywhere else.
+  `ArgoCD` resource (use your resource's name and namespace). The projected token has audience `clearance`, as everywhere
+  else.
+- **Write the init container's image yourself, and change it with every upgrade.** The operator passes `spec.repo.initContainers`
+  on as written and fills in no image. Use the image your repo-server runs:
+  `kubectl -n argocd get deployment argocd-repo-server -o jsonpath='{.spec.template.spec.containers[0].image}'`. When you
+  change `spec.version` (or an upgrade of the operator changes its default version), change this image too; `doctor` warns
+  when the two differ.
 - **Append; do not merge-patch.** `kubectl patch --type merge` replaces each array whole, so on a resource that already
   has sidecars or repo-server volumes it removes them. Edit the resource (`kubectl -n argocd edit argocd argocd`), or
   append each entry with a JSON patch `add` at the end of the array:
 
   ```bash
   kubectl -n argocd patch argocd argocd --type json -p '[
+    {"op": "add", "path": "/spec/repo/initContainers/-", "value": { ...the copy-argocd-tools container... }},
     {"op": "add", "path": "/spec/repo/sidecarContainers/-", "value": { ...the clearance-cmp container... }},
     {"op": "add", "path": "/spec/repo/volumes/-", "value": { ...first volume... }},
-    {"op": "add", "path": "/spec/repo/volumes/-", "value": { ...second volume... }}
+    {"op": "add", "path": "/spec/repo/volumes/-", "value": { ...second volume... }},
+    {"op": "add", "path": "/spec/repo/volumes/-", "value": { ...third volume... }}
   ]'
   ```
 
-  The `/-` form needs the array to exist. Where `spec.repo` has no `sidecarContainers` or no `volumes` yet, add the
+  The `/-` form needs the array to exist. Where `spec.repo` has no `initContainers`, `sidecarContainers` or `volumes` yet, add the
   whole array instead (`"path": "/spec/repo/sidecarContainers"` with the list as the value); a merge patch is then
   safe too.
 - **Security context.** The example sets no `runAsUser` and no `fsGroup`. Where the cluster assigns IDs (an admission
   policy or a platform such as OpenShift) the sidecar runs as the assigned UID in group 0 and the token's
   `defaultMode: 0440` makes it readable by that group. On a cluster that assigns none, set the pod's `fsGroup` or the
-  sidecar's user so that it can read the token.
+  sidecar's user so that it can read the token. The init container works with either: Argo CD's image names user 999, and any
+  other user can read the programs and write to the volume.
 - **The wait Job's IDs.** The example leaves `CLEARANCE_POD_IDS` at its default (UID and GID 65532 for the PreSync wait
   Job). Set `CLEARANCE_POD_IDS=platform` on the sidecar and `podSecurity.ids: platform` on the agent chart if your
   cluster assigns the IDs.
@@ -319,8 +369,8 @@ For an Argo CD installed and managed by the community [Argo CD Operator](https:/
 ### With plain manifests or kustomize
 
 For the upstream `install.yaml` (the Deployment `argocd-repo-server` already has the `var-files` and `plugins` emptyDir
-volumes; checked against the v3.6.7 `manifests/install.yaml`, whose service account is `argocd-repo-server`), a strategic-merge patch adds the container and its two volumes. As a kustomize patch in the overlay that
-includes the Argo CD manifests:
+volumes; checked against the v3.6.7 `manifests/install.yaml`, whose service account is `argocd-repo-server`), a strategic-merge patch adds the init container, the container and
+their three volumes. As a kustomize patch in the overlay that includes the Argo CD manifests:
 
 ```yaml
 # kustomization.yaml
@@ -329,6 +379,15 @@ resources:
 patches:
   - path: repo-server-clearance-cmp.yaml
     target: {kind: Deployment, name: argocd-repo-server}
+# The init container copies the programs out of the image that the repo-server runs.
+replacements:
+  - source:
+      kind: Deployment
+      name: argocd-repo-server
+      fieldPath: spec.template.spec.containers.[name=argocd-repo-server].image
+    targets:
+      - select: {kind: Deployment, name: argocd-repo-server}
+        fieldPaths: ['spec.template.spec.initContainers.[name=copy-argocd-tools].image']
 ```
 
 ```yaml
@@ -340,6 +399,30 @@ metadata:
 spec:
   template:
     spec:
+      # Copies helm and kustomize out of Argo CD's own image, so that the plugin renders with the versions of your Argo CD
+      # (docs/install-argocd-plugin/settings.md, "Helm and kustomize from Argo CD"). If the copy fails, the pod does not start.
+      initContainers:
+        - name: copy-argocd-tools
+          # kustomization.yaml above puts the repo-server's own image here.
+          image: the-image-of-the-repo-server
+          command: [sh, -ec]
+          args:
+            - |
+              cp -f /usr/local/bin/helm /usr/local/bin/kustomize /opt/argocd-tools/
+              argocd version --client --short > /opt/argocd-tools/argocd-version
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            # The two programs are 70 to 80 MB. Set no ephemeral-storage limit: it would hold for the whole pod, caches included.
+            requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 100Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: argocd-tools, mountPath: /opt/argocd-tools}
       containers:
         - name: clearance-cmp
           image: ghcr.io/jfillman/clearance-cmp@sha256:<digest of the release you pin>
@@ -359,6 +442,8 @@ spec:
             - {name: CLEARANCE_CHART_REPOS, value: "https://git.example.test/platform/charts.git"}
             - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
             - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+            # Render with the helm and kustomize of your Argo CD, which copy-argocd-tools copies.
+            - {name: CLEARANCE_CMP_TOOLS_DIR, value: /opt/argocd-tools}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             # 4 renders at once x 512Mi per step, plus 512Mi for the plugin and the cmp-server (Render limits, below)
@@ -368,8 +453,10 @@ spec:
             - {name: plugins, mountPath: /home/argocd/cmp-server/plugins}
             - {name: cmp-tmp, mountPath: /tmp}
             - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+            - {name: argocd-tools, mountPath: /opt/argocd-tools, readOnly: true}
       volumes:
         - {name: cmp-tmp, emptyDir: {}}
+        - {name: argocd-tools, emptyDir: {}}
         - name: clearance-token
           projected:
             sources:
@@ -433,6 +520,8 @@ which a ready replica answers. Size the emptyDir (or its `sizeLimit`) per pod, a
 checks the two replicas, the PDB selecting them, the grace period and the sidecar on a per-pod emptyDir, and runs the
 tests that a second replica with a cold cache and a replica restarted mid-write emit the same manifests, that renders
 sharing one cache directory are safe, that the tree cache is bounded and that a killed run's scratch is swept
-(`providers/argocd/cmp/ha_test.go`). A kind cluster running Argo CD with two repo-server replicas is not part of CI.
+(`providers/argocd/cmp/ha_test.go`). It also checks, for every install on this page except OpenShift GitOps, that the init
+container has the repo-server's own image and few rights, and that the sidecar mounts its volume read-only
+(`tools/cmp-tools-check.py`). A kind cluster running Argo CD with two repo-server replicas is not part of CI.
 
 Next, before any Application names the plugin: [run `doctor`](doctor.md#run-doctor-first).
