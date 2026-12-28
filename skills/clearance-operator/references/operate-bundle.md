@@ -679,6 +679,31 @@ The CA must reach each client's namespace as a ConfigMap (a public certificate, 
 or let trust-manager publish it. With a shared cluster CA, trust-manager's `Bundle` is the cleaner way (one source, a ConfigMap in
 every namespace that asks for it); a Bundle can read its source only from the trust namespace.
 
+### An identity provider behind a private CA
+
+`CLEARANCE_CA_FILE` is not for the people's identity provider, and there is no setting of its own for that CA. What works is Go's
+`SSL_CERT_FILE` with a mounted file, in each component that calls the provider:
+
+| Component | What it asks the provider for |
+|---|---|
+| `core`, `api` | the keys (`oidc.jwksURL`) |
+| `web` | the discovery document, the token endpoint and the keys |
+| `slack` | the same three, for the link pages |
+
+```yaml
+core:   # and the same three settings under api, web and slack
+  extraVolumes:
+    - {name: idp-ca, configMap: {name: idp-ca}}   # a ConfigMap with the CA certificate under ca.crt
+  extraVolumeMounts:
+    - {name: idp-ca, mountPath: /etc/idp-ca, readOnly: true}
+  extraEnv:
+    - {name: SSL_CERT_FILE, value: /etc/idp-ca/ca.crt}
+```
+
+The file needs to hold only the private CA: Go also reads the image's certificate directories, so the public roots stay trusted as long as
+`SSL_CERT_DIR` is not set. **It is trust for the whole process.** The provider's CA can then also vouch for every other server that the
+component checks against the system roots, such as GitHub or Slack. Use a CA that you would trust that far.
+
 ## Rollout order (no gate is interrupted)
 
 1. Turn TLS on beside plain http (`tls.enabled: true`). The core restarts once (Recreate). Plain callers are untouched.
@@ -1092,7 +1117,12 @@ global:
    An image's own `repository`, when set, is used as written and wins over the global value. The Argo CD agent chart's
    `helm status` notes print the plugin sidecar image and the `CLEARANCE_WAIT_IMAGE` to give Argo CD's repo-server, with the
    registry applied; `waitJob.image` and `waitJob.previousImage`, when set, have their registry replaced too, so the admission
-   policy pins the mirror's reference. CloudNativePG's `cnpg.imageName` is a Postgres image, not one of Clearance's: set it
+   policy pins the mirror's reference.
+
+   **The plugin sidecar is not part of a chart, so `global.imageRegistry` does not reach it.** The example files for Argo CD, OpenShift
+   GitOps and the Argo CD Operator name `ghcr.io` twice: in the sidecar's `image` and in `CLEARANCE_WAIT_IMAGE`. Change both by hand, to the two
+   references that the agent chart's notes print (`helm get notes <release>`). `CLEARANCE_WAIT_IMAGE` must be the same reference as
+   `waitJob.image`; otherwise the admission policy does not know the wait Job. CloudNativePG's `cnpg.imageName` is a Postgres image, not one of Clearance's: set it
    yourself.
 
 ### OpenShift: an ImageDigestMirrorSet
