@@ -171,7 +171,8 @@ Makes an evidence packet from the chain, or with `--stream <id>` from a mirrored
 (`clearance packet (--dsn <dsn> [--stream <id>] | --file <jsonl>) --out <dir>`). The flags, the files and the notice
 about streams that are not included are on [the evidence packet](../packet.md). Exit 0: written; 1: no packet was written
 (a chain or stream that does not verify, an unknown, anchored or diverged stream, or a read or write failure); 2: usage
-error, including `--stream` with `--file`.
+error, including `--stream` with `--file`. With `--reason-file <path>` (Beta, new in 0.81.0), exit 1 also writes
+[one word that says why](../packet.md#why-no-packet-was-made-in-one-word) to that file.
 
 [`clearance verify`](../verify.md) of a `--stream` packet exits 2, not 0, when a carried record comes after the sender's
 last checkpoint.

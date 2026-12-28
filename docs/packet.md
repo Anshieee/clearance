@@ -68,9 +68,73 @@ stream](#a-packet-of-a-mirrored-stream). Flags:
 | `--format` | `json,csv,pdf` (default all three). The originals for offline verification are always written, and `packet.json` always for a `--stream` packet |
 | `--ledger-log-keys`, `--ledger-witness-policy` | The ledger's **public** material: the log's vkeys (one per line, key in use first) and the witness policy file. With them the job checks the checkpoint's signatures and copies them into the packet. Without them the packet says the signatures were not checked here |
 | `--signing-key` | An ECDSA P-256 PEM key: signs the OSCAL component definition |
+| `--reason-file` | A file that gets [one word when no packet is made](#why-no-packet-was-made-in-one-word). Beta, new in 0.81.0 |
 
 `clearance packet oscal --out <dir> [--signing-key <pem>]` writes the control mappings alone, as the published
 component definition.
+
+### Why no packet was made, in one word
+
+The command says on stderr why it made no packet, in a sentence that can change with a release, can be long and can quote what
+the sender of a stream wrote. A job reads a code instead (Beta, new in 0.81.0): with `--reason-file <path>`, a run that ends with
+exit 1 writes one of these and a newline to the file, and nothing else.
+
+| Code | When |
+| --- | --- |
+| `stream_not_registered` | The database has no stream of this name |
+| `stream_anchored` | The stream does not start at its first record |
+| `stream_diverged` | The stream is marked diverged: a checkpoint of the sender contradicted the records held |
+| `stream_key_unlisted` | Checkpoints or attestations are signed by keys that are not registered now, so they were not checked, and nothing that was checked failed |
+| `stream_not_verified` | Any other problem of the stream, a broken chain and records that changed after they were verified included |
+| `failed` | Everything else: a malformed time, a flag's file, the database, the disk, a problem of the install's own chain, and a run that was interrupted |
+
+- The code is that of the error the command stopped at, so it always says the same as the sentence.
+- **Take a code you do not know as `failed`**: a later release can add one. Take an empty file as `failed` too: a process that was
+  killed outright (`SIGKILL`, out of memory) writes nothing, and neither does wrong usage (exit 2). An ordinary stop signal gives
+  `failed`.
+- When an old key is dropped from a stream, the notes it signed no longer count, and the stored count of attested records is then
+  higher than what the other notes give. That alone is `stream_key_unlisted`. The stored count must be the largest size among the
+  verified notes and the unlisted ones; any other count is `stream_not_verified`.
+- The file is written in place: what was in it is gone, and it is made when it is not there. When it cannot be written, stderr says
+  so and the exit code stays 1. On success (exit 0) and for wrong usage (exit 2) it is not touched.
+
+In Kubernetes, name the container's termination message, and the pod's status holds the code. The file is writable for a user that
+is not root:
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: packet-site-a
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532}
+      containers:
+        - name: packet
+          image: ghcr.io/jfillman/clearance:v0.81.0 # the first release with --reason-file; an older one ends with exit 2
+          args: [packet, --stream=site-a, --from=2026-10-10, --to=2026-11-09, --out=/packets/site-a-2026-10, --reason-file=/dev/termination-log]
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          env:
+            - name: CLEARANCE_DSN
+              valueFrom: {secretKeyRef: {name: clearance-db, key: uri}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: packets, mountPath: /packets}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: packets, persistentVolumeClaim: {claimName: packets}}
+```
+
+```sh
+kubectl get pod -l job-name=packet-site-a \
+  -o jsonpath='{.items[0].status.containerStatuses[0].state.terminated.message}'
+```
 
 ### Memory and disk
 
@@ -134,7 +198,8 @@ clearance packet --dsn "$CLEARANCE_DSN" --stream site-a --out ./site-a-2026-10 -
 
 - **It verifies the stream first**, as [`verify --stream`](sync/receivers.md#verifying-a-mirrored-stream) does, up to the head
   read at the start; a batch that arrives meanwhile changes nothing. An unknown or **diverged** stream, or one with any
-  problem, exits 1 with the reason and writes no directory.
+  problem, exits 1 with the reason and writes no directory. [`--reason-file`](#why-no-packet-was-made-in-one-word) gives the
+  reason in one word.
 - **An anchored stream is refused** (exit 1, naming the anchor): the records before the anchor are not held, and the
   inclusion proofs are built from every record hash from the first.
 - **It says what it is.** `header.chain.stream` is `{id, origin, binding, attested_count, last_record_ts}`, and the PDF and
