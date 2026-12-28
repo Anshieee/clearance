@@ -12,6 +12,7 @@ import (
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/packet"
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/memory"
 )
@@ -90,6 +91,37 @@ func TestAFailedSyncNamesOnlyTheChangeItWrote(t *testing.T) {
 				t.Errorf("change %v, release %v", r.Change, r.Release)
 			}
 		})
+	}
+}
+
+// TestAFailedSyncsWaitJobNamesNoChange: a wait Job that is still there, is tracked and carries the tried change's id is no object of
+// that change. A Job that only copies its name counts as any other object.
+func TestAFailedSyncsWaitJobNamesNoChange(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+	d, _ := stamped(t, "Deployment", "web", "app-a", "web", ch1, hex("c"))
+	name := waitname.For("app", "prod", "example-cluster")
+	job := agent.ObjectDetail{Object: agent.Object{APIVersion: "batch/v1", Kind: "Job", Namespace: "app-a", Name: name, UID: "uid-wait",
+		Labels: map[string]string{"clearance.hangar.io/injected": "wait"},
+		Annotations: map[string]string{"argocd.argoproj.io/hook": "PreSync", agent.AnnTracking: "web:batch/Job:app-a/" + name,
+			agent.AnnGrant: ch2, agent.AnnTree: "sha256:" + hex("d")}}, Spec: agent.LiveWaitSpec}
+	app := webApp(failedOp("2026-11-07T12:00:00Z",
+		agent.SyncResource{Group: "batch", Version: "v1", Kind: "Job", Namespace: "app-a", Name: name, Status: "Synced"}))
+	named := func() any {
+		t.Helper()
+		w.kube.objs["app-a"] = []agent.ObjectDetail{d, job}
+		req, err := w.a.OutcomeRecord(bg, app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req.Record.Change["id"]
+	}
+	if id := named(); id != nil {
+		t.Errorf("the wait Job made the outcome name %v", id)
+	}
+	job.Spec = []byte(strings.Replace(string(agent.LiveWaitSpec), `"http://clearance.hangar-dev.local"}`, `"http://evil.example"}`, 1))
+	if id := named(); id != ch2 {
+		t.Errorf("a Job that only copies the wait Job's name: the outcome names %v, want %s", id, ch2)
 	}
 }
 

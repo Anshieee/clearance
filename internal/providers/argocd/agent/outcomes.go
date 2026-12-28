@@ -187,8 +187,9 @@ func releaseOf(objs []ObjectDetail, chartAnn string) (id string, mixed bool) {
 	return id, false
 }
 
-// writtenBy are the objs that op wrote: Argo CD's result lists them as Synced. An object it refused or never reached is not one.
-func writtenBy(op *Operation, objs []ObjectDetail) []ObjectDetail {
+// writtenBy are the objs of the app that op wrote: Argo CD's result lists them as Synced. An object it refused or never reached is
+// not one, and neither is the gate's own wait Job: it runs before anything of the change is applied.
+func writtenBy(op *Operation, objs []ObjectDetail, wait WaitPin) []ObjectDetail {
 	type key struct{ group, kind, namespace, name string }
 	wrote := map[key]bool{}
 	for _, r := range op.Resources {
@@ -202,7 +203,7 @@ func writtenBy(op *Operation, objs []ObjectDetail) []ObjectDetail {
 		if !ok {
 			group = "" // the core group: the version alone
 		}
-		if wrote[key{group, o.Kind, o.Namespace, o.Name}] {
+		if wrote[key{group, o.Kind, o.Namespace, o.Name}] && !isWaitJob(o, wait) {
 			out = append(out, o)
 		}
 	}
@@ -221,7 +222,7 @@ type stamps struct {
 func (a *Agent) stampsOf(op *Operation, objs []ObjectDetail) stamps {
 	failed := op.Phase != "Succeeded"
 	if failed {
-		objs = writtenBy(op, objs)
+		objs = writtenBy(op, objs, a.cfg.Wait)
 	}
 	tree, mixedTree := stampOf(objs, AnnTree)
 	change, mixedChange := stampOf(objs, AnnGrant)
