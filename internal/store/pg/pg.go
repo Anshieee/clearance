@@ -649,6 +649,7 @@ func (s *Store) atomic(ctx context.Context, fn func(t *tx) error) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err // not started: nothing was written
 	}
+	measured := store.Measured{Sender: store.SenderOf(ctx)}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.opt.WriteTimeout)
 	defer cancel()
 	if err := s.ensureWriter(ctx); err != nil {
@@ -658,7 +659,7 @@ func (s *Store) atomic(ctx context.Context, fn func(t *tx) error) (err error) {
 	if err != nil {
 		return fmt.Errorf("pg: begin: %w", err)
 	}
-	t := &tx{s: s, tx: pgtx, head: s.committedHead(), ctx: ctx}
+	t := &tx{s: s, tx: pgtx, head: s.committedHead(), ctx: ctx, measured: measured}
 	defer func() {
 		t.mu.Lock()
 		t.done = true
@@ -680,7 +681,7 @@ func (s *Store) atomic(ctx context.Context, fn func(t *tx) error) (err error) {
 	s.headMu.Lock()
 	s.committed = t.head
 	s.headMu.Unlock()
-	s.written.Add(t.written)
+	s.written.Add(t.measured)
 	return nil
 }
 
@@ -745,8 +746,8 @@ type tx struct {
 	// ctx is Atomic's own: detached from the caller's cancellation and bounded by WriteTimeout. Every statement of the
 	// transaction runs on it, whatever context the caller passes, so a hung statement still ends at the bound.
 	ctx context.Context
-	// written is the labels of the records appended so far: counted only if the transaction commits.
-	written []store.WrittenKey
+	// measured is who writes and what was written so far: counted only if the transaction commits.
+	measured store.Measured
 }
 
 func (t *tx) lock() error {
@@ -786,7 +787,7 @@ func (t *tx) Append(ctx context.Context, event store.Event, w evidence.Writer) (
 		return nil, fmt.Errorf("%w: %v", ErrRoundTrip, err)
 	}
 	t.head = evidence.Checkpoint{Count: t.head.Count + 1, Head: hash}
-	t.written = append(t.written, store.WrittenKeyOf(rec, w))
+	t.measured.Records = append(t.measured.Records, store.WrittenRecord{Key: store.WrittenKeyOf(rec, w), Bytes: len(full)})
 	return rec, nil
 }
 
@@ -858,6 +859,7 @@ func (t *tx) PutChange(ctx context.Context, c store.Change) error {
 	if err != nil {
 		return fmt.Errorf("pg: put change: %w", err)
 	}
+	t.measured.Changes = append(t.measured.Changes, len(c.Record))
 	return nil
 }
 
@@ -1113,14 +1115,14 @@ func (t *tx) Receipts(ctx context.Context, repo string, pr int, tools []string) 
 	return receipts(ctx, q, t.s.opt, repo, pr, tools)
 }
 
-func (t *tx) EventRecord(ctx context.Context, provider, kind, source, eventID string) (store.Record, error) {
+func (t *tx) EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	ctx = t.ctx // detached and bounded: see Store.Atomic
 	q, done, err := t.q()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	return eventRecord(ctx, q, t.s.opt, provider, kind, source, eventID)
+	return eventRecord(ctx, q, t.s.opt, provider, kind, source, eventID, outside)
 }
 
 func (t *tx) LatestHealth(ctx context.Context, scope, source string) (store.Record, error) {
@@ -1305,8 +1307,8 @@ func (r *Reader) Receipts(ctx context.Context, repo string, pr int, tools []stri
 	return receipts(ctx, r.pool, r.opt, repo, pr, tools)
 }
 
-func (r *Reader) EventRecord(ctx context.Context, provider, kind, source, eventID string) (store.Record, error) {
-	return eventRecord(ctx, r.pool, r.opt, provider, kind, source, eventID)
+func (r *Reader) EventRecord(ctx context.Context, provider, kind, source, eventID string, outside bool) (store.Record, error) {
+	return eventRecord(ctx, r.pool, r.opt, provider, kind, source, eventID, outside)
 }
 
 func (r *Reader) LatestHealth(ctx context.Context, scope, source string) (store.Record, error) {
@@ -1730,10 +1732,11 @@ func records(ctx context.Context, q querier, opt Options, from int64, limit int)
 }
 
 // eventRecord uses clearance_evidence_event (O-1): the partial index's predicate and expressions as it spells them.
-func eventRecord(ctx context.Context, q querier, opt Options, provider, kind, source, eventID string) (store.Record, error) {
+func eventRecord(ctx context.Context, q querier, opt Options, provider, kind, source, eventID string, outside bool) (store.Record, error) {
 	rs, err := recordRows(ctx, q, opt, "SELECT record::text FROM clearance_evidence WHERE record->'source' ? 'event_id' "+
 		"AND (record->'provider'->>'name') = $1 AND (record->>'tool') = $2 AND (record->'source'->>'event_id') = $3 "+
-		"AND COALESCE(record->'source'->>'name', '') = $4 ORDER BY seq LIMIT 1", provider, kind, eventID, source)
+		"AND COALESCE(record->'source'->>'name', '') = $4 "+
+		"AND starts_with(COALESCE(record->>'unattached', ''), $5) = $6 ORDER BY seq LIMIT 1", provider, kind, eventID, source, evidence.NotTheSendersCluster, outside)
 	if err != nil {
 		return nil, err
 	}

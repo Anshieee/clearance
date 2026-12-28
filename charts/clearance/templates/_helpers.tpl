@@ -962,12 +962,13 @@ sets, so there is nothing to see here.)
 {{- define "clearance.syncReceiveGuards" -}}
 {{- $r := .Values.sync.receive -}}
 {{- if not $r.enabled }}
-{{- if or $r.limits.maxEntries $r.limits.maxBodyBytes $r.limits.maxRecords $r.limits.maxStreamBodyBytes $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval $r.witness.keys $r.witness.min }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
+{{- if or $r.limits.maxEntries $r.limits.maxBodyBytes $r.limits.maxRecords $r.limits.maxStreamBodyBytes $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval $r.witness.keys $r.witness.min $r.registrars }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
 {{- else }}
 {{- if and $r.witness.min (not $r.witness.keys) }}{{ fail "sync.receive.witness.min needs sync.receive.witness.keys (CLEARANCE_SYNC_WITNESS_MIN without keys would silently do nothing)" }}{{ end -}}
 {{- $appender := false -}}
 {{- range .Values.providers | default list }}{{ if has "sync.entries" (.routes | default list) }}{{ $appender = true }}{{ end }}{{ end -}}
-{{- if not (or $appender .Values.admins) }}{{ fail "sync.receive.enabled needs a provider whose routes list sync.entries (with kinds [audit.event]) in providers, or admins: with neither, no one could use the receiver" }}{{ end -}}
+{{- if not (or $appender .Values.admins $r.registrars) }}{{ fail "sync.receive.enabled needs a provider whose routes list sync.entries (with kinds [audit.event]) in providers, admins or sync.receive.registrars: with none of them, no one could use the receiver" }}{{ end -}}
+{{- range $r.registrars }}{{ if regexMatch "^([*?]|\\[!?\\]?[^\\]]*\\])*$" (toString . | trim) }}{{ fail (printf "sync.receive.registrars: %q is empty or wildcards only: name who may register streams" (toString .)) }}{{ end }}{{ end -}}
 {{- if or (and $r.rate.requestsPerSecond (not $r.rate.bytesPerSecond)) (and $r.rate.bytesPerSecond (not $r.rate.requestsPerSecond)) }}{{ fail "sync.receive.rate needs requestsPerSecond and bytesPerSecond together" }}{{ end -}}
 {{- end -}}
 {{- end -}}
