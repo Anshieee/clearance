@@ -174,6 +174,12 @@ command reads private repositories with the operator's own git credential helper
 `helm`, `kustomize` and `git` on the PATH, **of the versions the plugin image has** (finding 1); the report names the ones it
 used.
 
+**Result, 2026-12-28** (Argo CD v3.5.13, which has helm v4.2.1; renderer helm v4.3.3, kustomize v5.8.3; four Argo CD instances of
+a development lab): 165 Applications, 219 sources (95 Helm, 78 directory, 45 ref, 1 kustomize). 154 are **identical** (2,689
+objects), 6 **differ** and 2 are **unsupported**, from findings 2 to 4, and 3 are **not comparable**: the plugin already renders
+them. Those 11 were also rendered with both Helm versions. Their objects are equal, apart from one chart that renders the clock
+and a random password (finding 3).
+
 **Result, 2026-12-27** (Argo CD v3.5.13; helm v4.2.1, kustomize v5.8.3; two Argo CD instances of a development lab): 109
 Applications, 157 sources (69 Helm, 49 directory, 38 ref, 1 kustomize). 103 are **identical** (2,091 objects), 5
 **differ** and 1 is **unsupported**, from findings 2 to 4.
