@@ -488,6 +488,57 @@ done
 field held-other-key '{.status.operationState}' | sed 's/^/     /'; echo
 kubectl -n conf-held-other-key get configmap held-other-key-config > /dev/null 2>&1 && bad "held-other-key: applied on another key's token" || ok "held-other-key: nothing was applied"
 
+# ---- what a failed sync leaves in Argo CD's result --------------------------------------------------------------------
+# The agent reads there which objects a failed sync wrote (internal/providers/argocd/agent, writtenBy): an object with the status
+# Synced, and no other. So a sync that ended while it waited must list none of the app's objects, and a refused object must not
+# be Synced.
+step "a failed sync's result: what the agent reads"
+results() { # APP: kind/name=status of every entry in the last sync's result
+  kubectl -n "$ns_argo" get application "$1" -o json | python3 -c '
+import json, sys
+s = json.load(sys.stdin)["status"].get("operationState", {})
+for r in (s.get("syncResult") or {}).get("resources") or []:
+    print("%s/%s=%s" % (r["kind"], r["name"], r.get("status", "")))'
+}
+left="$(results held-other-key)"
+echo "$left" | sed 's/^/     held-other-key: /'
+echo "$left" | grep -q '^Job/' && ok "held-other-key: the result lists the wait Job" || bad "held-other-key: the result does not list the wait Job"
+echo "$left" | grep -q '^ConfigMap/held-other-key-config=' && bad "held-other-key: the result lists an object that was never written" || ok "held-other-key: the result lists no object of the app"
+
+# A policy of this test refuses the app's ConfigMap, as the gate's admission policy does with an object that no grant lists.
+kubectl apply -f - > /dev/null <<'Y' || die "cannot create the refusing policy"
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: conformance-refuses}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [configmaps]}
+  validations:
+    - {expression: "object.metadata.name != 'refused-write-config'", message: refused by the conformance test}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: conformance-refuses}
+spec: {policyName: conformance-refuses, validationActions: [Deny]}
+Y
+sleep 10 # the API server starts to enforce a new policy a few seconds later
+app refused-write "$(chart_params "$charts_url")" 0 > "$work/refused-write.yaml"
+apps_deadline=$((SECONDS + timeout))
+kubectl apply -f "$work/refused-write.yaml" > /dev/null || die "cannot create the Application"
+while :; do
+  phase="$(field refused-write '{.status.operationState.phase}')"
+  case "$phase" in Failed|Error) ok "refused-write: the sync failed"; break ;; Succeeded) bad "refused-write: the sync succeeded"; break ;; esac
+  [ "$SECONDS" -ge "$apps_deadline" ] && { bad "refused-write: the sync is \"$phase\", not failed, when the Application's ${timeout}s ran out"; break; }
+  sleep 3
+done
+left="$(results refused-write)"
+echo "$left" | sed 's/^/     refused-write: /'
+echo "$left" | grep -q '^ConfigMap/refused-write-config=SyncFailed$' && ok "refused-write: the refused object is SyncFailed" || bad "refused-write: the refused object is not SyncFailed"
+kubectl -n "$ns_argo" delete application refused-write --timeout=60s > /dev/null 2>&1 || bad "refused-write: cannot delete the Application"
+kubectl delete validatingadmissionpolicybinding,validatingadmissionpolicy conformance-refuses > /dev/null || bad "cannot delete the refusing policy"
+
 # ---- a render in the gap between the clear and the end of the wait Job (clearance#801) --------------------------------
 # The sync must wait for the Job until it ends, and no Job may be left. A `seen` line says what was seen.
 step "clearance#801: a render between the clear and the end of the wait Job"
