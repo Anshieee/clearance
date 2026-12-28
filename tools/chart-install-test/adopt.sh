@@ -18,6 +18,7 @@
 #   9        neither the annotation nor the rule: it stays, and the status has a line for it
 #   10       an opt-out of the one from case 4: its real source is back
 #   11       the form is put back over an adopted one: it is adopted again
+#   12       `argocd app create`: refused without --validate=false, and with it the Application is there and waits
 #
 # "No object" is not one read: a watch logs every ConfigMap from before the first Application is created, and a check first makes a
 # ConfigMap of its own and waits until the log has it, so a watch that does not run fails the check.
@@ -550,6 +551,25 @@ fi
 if until_ok 180 synced child-apps && [ -n "$uid" ] && [ "$(object_uid child-apps)" = "$uid" ]; then ok "case 11: its object stayed"; else
   bad "case 11: child-apps is not Synced and Healthy, or its object was replaced: $(condition child-apps | cut -c1-300)"
 fi
+
+begin "case 12: argocd app create"
+# shellcheck disable=SC2016 # $p is the pod's
+argocd_cli() { # COMMAND: runs it in the API server's pod, logged in; its stdin is the command's
+  { k -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo && cat; } |
+    kubectl -n argocd exec -i deploy/argocd-server -- sh -c 'read -r p; export HOME=/tmp
+      argocd login localhost:8080 --insecure --username admin --password "$p" >/dev/null || { echo "no login"; exit 1; }
+      '"$1" 2>&1
+}
+create() { application cli adopt "$(form apps/lonely)" | argocd_cli "argocd app create -f - $1"; }
+no_application() { k -n argocd get application "$1" --ignore-not-found -o name > "$work/app" && [ ! -s "$work/app" ]; }
+if out=$(create ""); then bad "case 12: argocd app create took the form without --validate=false"
+elif ! grep -F -- "$waiting_code" <<<"$out" >/dev/null; then bad "case 12: argocd app create failed, but not with $waiting_code: $(cut -c1-400 <<<"$out")"
+elif no_application cli; then ok "case 12: argocd app create is refused with $waiting_code, and there is no Application"
+else bad "case 12: argocd app create failed, but the Application is there, or could not be read"; fi
+if ! out=$(create --validate=false); then bad "case 12: argocd app create --validate=false failed: $(cut -c1-400 <<<"$out")"
+elif until_ok 180 condition_has cli "$waiting_code"; then ok "case 12: with --validate=false it is created, and waits with $waiting_code"
+else bad "case 12: no $waiting_code (waiting_code) in the ComparisonError of cli: $(condition cli | cut -c1-400)"; fi
+no_object cli 12
 
 # ---- recorded, not judged --------------------------------------------------------------------------------------------------------------
 [ "${ADOPT_RECORDED:-}" = 1 ] || exit 0

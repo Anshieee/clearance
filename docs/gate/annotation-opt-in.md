@@ -20,7 +20,7 @@ Status: **Built** in `internal/providers/argocd/agent` (the opt-in, `optin.go`, 
 table, chart and admission tests (`admission-policy` job). Off by default: an agent started without `--optin` (chart
 `optIn.enabled: false`) behaves as it did, and the default chart render is byte-identical to the one before this change
 (`internal/tools/charttest`). Shipped in v0.49.0 and later (CHANGELOG [0.49.0], G-ARGO-10c);
-these docs record no run against a live cluster. G-ARGO-10d to 10h are not built (below).
+the only cluster test is `tools/chart-install-test/adopt.sh`: the adoption form, and one ordinary switch without a sync. G-ARGO-10d to 10h are not built (below).
 
 An Application opts in with the annotation `<domain>/protect: "true"` (`<domain>` is the install's product domain; exactly
 that value; `True`, `yes`, `1` and the empty string are not it). The agent reads it under the legacy prefix too, at every
@@ -162,7 +162,7 @@ not start one either. Seen with Argo CD 3.4.19, 3.5.13 and 3.6.7. A clearance wh
 agent sets the label only after the first clearance, so this concerns only a namespace that somebody labelled earlier.
 
 **`argocd app create` needs `--validate=false` for this form.** The Argo CD API server renders an Application before it creates it, and this one does
-not render. This is read from Argo CD's code; no run is recorded for it.
+not render: without the flag the command fails and creates nothing (case 12 of `tools/chart-install-test/adopt.sh`).
 
 **An opt-out** gives the Application its real sources, those of the `sources` parameter, and not the form. **An Application that is deleted
 and created again** under the same name is adopted like a new one. Then the plugin's render decides as always: a render with a live clearance

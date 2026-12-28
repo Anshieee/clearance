@@ -211,7 +211,8 @@ spec:
 ```
 
 An element with more than one source needs `spec.sources` with the form as its only item. If the parent puts the form back over a child that was switched,
-the agent adopts it again. `TestAdoptionFormDocExamples` gives both examples to the agent; no run on a cluster is recorded for them.
+the agent adopts it again. `tools/chart-install-test/adopt.sh` runs this form on a cluster through an ApplicationSet and an app-of-apps, with
+Argo CD 3.4.19, 3.5.13 and 3.6.7. The two exact examples above were only given to the agent (`TestAdoptionFormDocExamples`).
 
 ## A new child: keep automated sync off until it is switched
 
