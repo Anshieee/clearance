@@ -91,6 +91,6 @@ spec:
           labels: {severity: warning}
           annotations:
             summary: "{{ "{{" }} $value {{ "}}" }} Argo CD Applications created in the adoption form are not adopted: nothing of them is deployed"
-            description: "The Clearance Argo CD agent has left Applications in the adoption form (adopt: true) as they are for 10 minutes. Read each one's reason in the agent's state ConfigMap (optin.json), and the count by reason in clearance_agent_unadopted_applications. A stopped agent does not report this: ClearanceGrantStatusStale is the alert for that."
+            description: "The Clearance Argo CD agent has left Applications in the adoption form (adopt: true) as they are for 10 minutes. Read each one's reason in the agent's state ConfigMap (optin.json), and the count by reason in clearance_agent_unadopted_applications. A stopped agent cannot report this; ClearanceGrantStatusStale does, but only while there is an active grant."
     {{- end }}
 {{- end }}
