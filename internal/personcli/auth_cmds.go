@@ -25,6 +25,7 @@ func (e *Env) Login(ctx context.Context, args []string) int {
 		if s.cfg.Issuer == "" || s.cfg.ClientID == "" {
 			return fail(ExitUsage, "login needs the people IdP: set CLEARANCE_OIDC_ISSUER and CLEARANCE_OIDC_CLIENT_ID (or oidc_issuer and oidc_client_id in %s)", cfgHint(e))
 		}
+		start := e.Now()
 		d, err := Discover(ctx, e.HTTP, s.cfg.Issuer)
 		if err != nil {
 			return fail(ExitUnavailable, "%v", err)
@@ -64,6 +65,11 @@ func (e *Env) Login(ctx context.Context, args []string) int {
 		}
 		fmt.Fprintf(e.Stdout, "signed in as %s; the token is kept in the OS keychain and used until %s (at most 1 hour)\n",
 			c.who(), end.UTC().Format(time.RFC3339))
+		// A sign-in made now is at most as old as this login took.
+		if age := c.signInAge(); age > e.Now().Sub(start)+30*time.Second {
+			fmt.Fprintf(e.Stderr, "note: the identity provider did not ask you to sign in again: it reused your sign-in of %s ago. An action that needs a recent sign-in can be refused. For a new one, sign out at the provider in your browser, then run `%s login`\n",
+				age.Round(time.Second), e.prog())
+		}
 		return nil
 	}()
 	return e.finish("login", err)

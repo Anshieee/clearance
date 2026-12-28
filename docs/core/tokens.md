@@ -38,7 +38,9 @@ verified, so it holds from every surface (the CLI, a portal, a Slack action) and
   nothing.
 - **The refusal** is `401`, `{"error": "your sign-in is 22m0s old; this action needs one at most 15m0s old", "rule":
   "DG-AUTH-NOT-FRESH", "max_age": "15m0s", "age": "22m0s", "hint": ...}`. The CLI turns it into "sign in again
-  (`clearance login`)" and exit 4; the person signs in again and repeats the action.
+  (`clearance login`)" and exit 4; the person signs in again and repeats the action. A provider that still has a session may
+  put the old `auth_time` in the new token; the CLI then says to sign out at the provider first
+  ([a stale sign-in](../cli/commands.md)).
 - **Delegates.** A delegate (a portal's backend) names the person; it holds the person's session, not their ID token, so it
   cannot prove their `auth_time`. By default (`CLEARANCE_FRESH_AUTH_DELEGATES=exempt`) a delegate-named write is **not**
   checked: the limits apply to direct person tokens only, and nothing about the delegate path is weakened. With

@@ -37,6 +37,13 @@ type Client struct {
 	Name string
 }
 
+// ruleNotFresh is the core's refusal of a sign-in that is too old for the action.
+const ruleNotFresh = "DG-AUTH-NOT-FRESH"
+
+// reusedSession is how much older than its token a sign-in must be to count as a reused session. A sign-in made for the
+// token is seconds to a minute older: the person confirms the code after the password, and the CLI polls.
+const reusedSession = 2 * time.Minute
+
 // APIError is a non-2xx answer.
 type APIError struct {
 	Status  int
@@ -44,6 +51,9 @@ type APIError struct {
 	// Rule, Hint and MaxAge are the core's refusal fields (a gate rule such as DG-AUTH-NOT-FRESH, what to do, and for
 	// that rule the longest sign-in age the action allows).
 	Rule, Hint, MaxAge string
+	// OldSession is set on a DG-AUTH-NOT-FRESH refusal of a token whose sign-in was already old when it was issued: the
+	// IdP reused a session, so signing in again may give the same old sign-in.
+	OldSession bool
 	// RetryAfter is the Retry-After header of the answer ("" when absent), as sent.
 	RetryAfter string
 	// From names the server that answered, for messages ("" is clearance-api).
@@ -143,7 +153,12 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 		if len(msg) > 300 {
 			msg = msg[:300]
 		}
-		return nil, &APIError{Status: resp.StatusCode, Message: msg, Rule: body.Rule, Hint: body.Hint, MaxAge: body.MaxAge, From: c.Name, RetryAfter: resp.Header.Get("Retry-After")}
+		ae := &APIError{Status: resp.StatusCode, Message: msg, Rule: body.Rule, Hint: body.Hint, MaxAge: body.MaxAge, From: c.Name, RetryAfter: resp.Header.Get("Retry-After")}
+		if ae.Rule == ruleNotFresh {
+			cl, err := ParseClaims(c.Token)
+			ae.OldSession = err == nil && cl.signInAge() > reusedSession
+		}
+		return nil, ae
 	}
 	return resp, nil
 }
@@ -217,7 +232,9 @@ func mapError(err error) *exitError {
 	var ae *APIError
 	if errors.As(err, &ae) {
 		switch {
-		case ae.Status == 401 && ae.Rule == "DG-AUTH-NOT-FRESH":
+		case ae.Status == 401 && ae.Rule == ruleNotFresh && ae.OldSession:
+			return fail(ExitUnauthorized, "%s. The identity provider had reused an older sign-in, so `clearance login` alone may not help: sign out at the provider in your browser, then run `clearance login`", strings.TrimSuffix(ae.Message, "."))
+		case ae.Status == 401 && ae.Rule == ruleNotFresh:
 			return fail(ExitUnauthorized, "sign in again (`clearance login`): %s", ae.Message)
 		case ae.Status == 401:
 			return fail(ExitUnauthorized, "not signed in, or the token was refused: run `clearance login`")

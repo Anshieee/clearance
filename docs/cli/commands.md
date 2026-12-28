@@ -379,6 +379,10 @@ the count, state, cause, note and seqs. Then it asks `[y/N]`. Rules:
 with `sign in again (clearance login): your sign-in is 22m0s old; this action needs one at most 15m0s old`. The CLI
 holds the token for up to an hour, so run `clearance login` and repeat the command.
 
+If you still have a session at the identity provider, it may reuse your old sign-in, and the core refuses the new token
+too. `clearance login` then says so in a note, and the refusal says it as well. Sign out at the provider in your browser, run
+`clearance login`, and repeat the command. A provider that sends no sign-in time (`auth_time`) gets no such note.
+
 ```
 $ clearance changes clear c-7f3a --reason "diff reviewed, replicas only"
 change       c-7f3a
