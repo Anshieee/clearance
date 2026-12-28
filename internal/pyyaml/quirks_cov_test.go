@@ -266,6 +266,17 @@ func TestMergeKeysAreBounded(t *testing.T) {
 	}
 }
 
+// The length of an integer counts: aliases build it again each time.
+func TestLongIntegersAreBounded(t *testing.T) {
+	long := "a: &a 0x1" + strings.Repeat("7", 6400) + "\nb: ["
+	if _, err := SafeLoad(long + strings.Repeat("*a,", 1000) + "*a]"); err != nil {
+		t.Errorf("a thousand times: %v", err)
+	}
+	if _, err := SafeLoad(long + strings.Repeat("*a,", 2000) + "*a]"); kind(err) != "ValueError" {
+		t.Errorf("two thousand times: %v", err)
+	}
+}
+
 func TestErrorMessages(t *testing.T) {
 	if got := (&Error{Msg: "x"}).Error(); got != "yaml: x" {
 		t.Error(got)

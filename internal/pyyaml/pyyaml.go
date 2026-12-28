@@ -302,6 +302,10 @@ func (c *constructor) scalar(n *yaml.Node) (any, error) {
 		// PyYAML's bool_values[value.lower()] raises KeyError (`!!bool foo`): not a YAMLError, so fail closed.
 		return nil, &ValueError{Msg: fmt.Sprintf("KeyError: %q", v)}
 	case "!!int":
+		// A long integer is built again for every alias of it, so its length counts too.
+		if c.nodes += len(v) / 64; c.nodes > c.max {
+			return nil, &ValueError{Msg: "document too large"}
+		}
 		return constructInt(v)
 	case "!!float":
 		return constructFloat(v)
