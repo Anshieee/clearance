@@ -224,7 +224,8 @@ func TestStreamPacketOfAWholeSyncMatchesTheSources(t *testing.T) {
 	got := buildStream(t, st, p) // the log keys are the stream's registered keys
 
 	ref := got.Packet.Header.Chain.Stream
-	if ref == nil || *ref != (packet.StreamRef{ID: "site-a", Origin: cp.Origin, Binding: "checkpoint", AttestedCount: n}) {
+	if last := s(allRecords(t, src)[n-1], "ts"); ref == nil || ref.LastRecordTS == nil || *ref.LastRecordTS != last || last == "" ||
+		*ref != (packet.StreamRef{ID: "site-a", Origin: cp.Origin, Binding: "checkpoint", AttestedCount: n, LastRecordTS: ref.LastRecordTS}) {
 		t.Fatalf("stream block %+v", ref)
 	}
 	if jsonOf(t, recordsOf(t, got)) != jsonOf(t, recordsOf(t, want)) || jsonOf(t, proofsOf(t, got)) != jsonOf(t, proofsOf(t, want)) || len(proofsOf(t, got)) == 0 {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
@@ -24,6 +25,23 @@ type StreamRef struct {
 	Origin        string `json:"origin"`
 	Binding       string `json:"binding"`
 	AttestedCount int64  `json:"attested_count"`
+	// LastRecordTS is the time of the last record held, as the sender wrote it, which need not be a time. Nil: no record is
+	// held. Empty: the record has no text there, or one of more than maxLastRecordTS characters.
+	LastRecordTS *string `json:"last_record_ts,omitempty"`
+}
+
+const maxLastRecordTS = 64
+
+// lastRecordTS is StreamRef.LastRecordTS of the chain read.
+func (c *chain) lastRecordTS() *string {
+	if c.head.Count == 0 {
+		return nil
+	}
+	ts := c.lastTS
+	if utf8.RuneCountInString(ts) > maxLastRecordTS {
+		ts = ""
+	}
+	return &ts
 }
 
 // MirroredStream is one stream the chain names as accepted, whose records the packet therefore does not hold.
@@ -183,7 +201,8 @@ func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (
 	if err != nil {
 		return refuse(err)
 	}
-	b := &builder{p: p, c: c, ls: ls, stream: &StreamRef{ID: s.ID, Origin: s.Origin, Binding: s.Binding, AttestedCount: s.AttestedCount}}
+	b := &builder{p: p, c: c, ls: ls, stream: &StreamRef{ID: s.ID, Origin: s.Origin, Binding: s.Binding, AttestedCount: s.AttestedCount,
+		LastRecordTS: c.lastRecordTS()}}
 	res, err := b.build(ctx, maps)
 	if err != nil {
 		return nil, err

@@ -137,11 +137,13 @@ clearance packet --dsn "$CLEARANCE_DSN" --stream site-a --out ./site-a-2026-10 -
   problem, exits 1 with the reason and writes no directory.
 - **An anchored stream is refused** (exit 1, naming the anchor): the records before the anchor are not held, and the
   inclusion proofs are built from every record hash from the first.
-- **It says what it is.** `header.chain.stream` is `{id, origin, binding, attested_count}`, and the PDF and
+- **It says what it is.** `header.chain.stream` is `{id, origin, binding, attested_count, last_record_ts}`, and the PDF and
   `clearance verify` say the packet is of a mirrored stream whose records are registered here as `origin`'s. The
   label is not signed. `packet.json` is always written for a stream, whatever `--format` says.
 - **It says where it stops.** The coverage statement gives the seq and time of the last record held, and says that
-  anything the sender recorded after it is unknown here.
+  anything the sender recorded after it is unknown here. `last_record_ts` (new in 0.81.0) is that time as a field, as the sender
+  wrote it, so it need not be a valid time. It is an empty string when the record's `ts` is missing, is no text or has more than
+  64 characters, and it is absent only when the stream holds no record.
 - **The checkpoint** is the sender's newest one held in full. Its keys are the stream's registered keys unless
   `--ledger-log-keys` is given. Records below its size are `checkpointed`, with proofs; the rest are
   `recorded-not-checkpointed`. The words are "signed by the sender's log". "Witnessed" appears only when you give
