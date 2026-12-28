@@ -108,6 +108,52 @@ adopt the new sources: it has no way to read the parent's rendered manifest. **I
 before step (2) replace it with entries scoped by `name:` to each child that stays opted in, keep those through the sync, and only the changed
 child's entry is out of the way; otherwise the sync writes the original source over every other switched child.
 
+## A new child: keep automated sync off until it is switched
+
+A child that is created with automated sync on can apply its first version before the agent switches it, and nobody has cleared that
+version. [A new Application](annotation-opt-in.md#a-new-application-keep-automated-sync-off-until-it-is-switched) says when this can happen and
+how to read the agent's status. Under a parent, do the steps in the parent's git.
+
+**App-of-apps.** Write the child without `automated` in its `spec.syncPolicy`. When the status starts with `switched`, add `automated` to the
+child in git and let the parent sync. A parent that ignores `/spec` or `/spec/syncPolicy` of the child does not pass this change on.
+
+**ApplicationSet.** Automated sync has to come from the template: the controller puts the template's value back over an edit of the generated
+Application. Take `automated` out of the `template`, and let a value of the generator element set it for one child at a time. This needs
+`goTemplate: true`:
+
+```yaml
+spec:
+  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - {name: shop, autoSync: true}
+          - {name: cart, autoSync: false}   # new: set it to true when the agent's status for cart starts with switched
+  template: {}   # yours, with the opt-in annotation and without syncPolicy.automated
+  templatePatch: |
+    {{- if and (hasKey . "autoSync") .autoSync }}
+    spec:
+      syncPolicy:
+        automated: {}
+    {{- else }}
+    {}
+    {{- end }}
+```
+
+- Put your own `prune` and `selfHeal` under `automated`. If you already have a `templatePatch`, add the condition to it.
+- Give the elements that exist today `autoSync: true` in the same change. An element without it loses automated sync.
+- With a generator that reads files from git, `autoSync` is a field of each file.
+
+By default the controller applies a changed template to the Applications that exist
+([Argo CD: controlling resource modification](https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Controlling-Resource-Modification/)),
+so the later change to `true` reaches the child. It does not when:
+
+- the policy is `create-only` or `create-delete`: `spec.syncPolicy.applicationsSync` of the ApplicationSet, or the controller's `--policy`, which
+  wins over it unless overrides are allowed; or
+- `ignoreApplicationDifferences` covers `/spec/syncPolicy`. The entry above, for `/spec/source` and `/spec/sources`, does not.
+
+These steps are from the documentation of Argo CD and the agent's code; no run on a cluster is recorded for them.
+
 ## A switched Application follows its parent: the parent-source annotation (CF-19)
 
 The agent cannot work out what a parent would render (an ApplicationSet template holds generator placeholders only Argo CD

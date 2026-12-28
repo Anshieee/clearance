@@ -35,6 +35,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_VERIFIER_APP_BINDING` | `off` lets a verifier named `app-<app>-cicd/<sa>` register manifest-tree changes for any app. Default (enforcing): it registers for `<app>` only (`DG-VERIFIER-APP`, 403), so it cannot add names to another app's tree. Verifiers that are not named that way (OIDC workflows are bound to their repository instead) are not narrowed by it. |
 | `CLEARANCE_DELEGATES` | Principal globs that may act for a person they name (in `CLEARANCE_ON_BEHALF_OF_HEADER`). |
 | `CLEARANCE_ADMINS` | Principal globs (`user:<login>`) that may deny any held change and break glass. |
+| `CLEARANCE_SYNC_REGISTRARS` | Principal globs that may register mirrored streams and get no other admin right ([registrars](../sync/routes.md#registrars), beta). Needs `CLEARANCE_SYNC_RECEIVE=true`. |
 | `CLEARANCE_PROTECTED_ENVIRONMENTS` | Comma-separated `[<kind glob>:]<cluster glob>/<env glob>` entries (a kind-qualified entry applies to that kind only): the environments the gate protects. **Unset: every environment is protected** (fail closed). A change to any other is cleared at tier 0, reason `unprotected` ([gate.md](../gate/exceptions.md#protected-environments)). |
 | `CLEARANCE_KIND_PACKS` | Comma-separated kind packs: a file (its Sigstore bundle beside it at `<file>.sigstore.json`) or `source:<name>`, read through `CLEARANCE_BUNDLE_SOURCES`. Unset: only the built-in kinds. An unsigned pack, one no listed signer signed, a reserved name or a name collision fails the start ([change-description.md](../change-description.md#kind-packs-sdk-2-beta)). Beta. |
 | `CLEARANCE_KIND_SIGNERS` | A JSON list of `{"publicKeyFile"}` or `{"identity", "issuer"}` (exact): who may sign a kind pack. Required with `CLEARANCE_KIND_PACKS`. |
@@ -52,6 +53,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_VERIFY_PUBLIC_URL`, `CLEARANCE_VERIFY_RATE_PER_CLIENT`, `CLEARANCE_VERIFY_BURST_PER_CLIENT`, `CLEARANCE_VERIFY_RATE_GLOBAL`, `CLEARANCE_VERIFY_BURST_GLOBAL`, `CLEARANCE_VERIFY_TRUSTED_PROXY_HOPS`, `CLEARANCE_VERIFY_DIRECT_EXPOSURE`, `CLEARANCE_VERIFY_MAX_CHECKS`, `CLEARANCE_VERIFY_RESULT_CACHE` | The verify page's base URL, limits, trusted proxy hops and concurrent checks (defaults 30/10 and 600/100 requests a minute and burst, 0 hops, 2 checks). [statement.md](../statement.md) |
 | `CLEARANCE_RECORDS_INFLIGHT`, `CLEARANCE_RECORDS_INFLIGHT_WAIT` | `POST /v1/records`' writes in flight: slots in the duplicate lookup and the append (default `64`, `0` to 100000; `0` is no bound) and how long a write waits for one, a Go duration (default `2s`, `0s` to `20s`). Without a slot a write is 503 with `Retry-After: 1` and writes nothing ([Writes in flight](binary-api.md#decisions-outcomes-and-records)). Chart `core.recordsInflight.max` and `.wait`. |
 | `CLEARANCE_RECORDS_RATE`, `CLEARANCE_RECORDS_BURST` | `POST /v1/records`' limit per authenticated sender: records a second (default `50`, `0` to 1000000; `0` is no limit) and the burst (default `500`, at least 1). Over it a write is 429 with `Retry-After` and writes nothing ([The records rate per sender](binary-api.md#decisions-outcomes-and-records)). Chart `core.recordsRateLimit.perSecond` and `.burst`. |
+| `CLEARANCE_EVIDENCE_WARN_RECORD_BYTES`, `CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES` | Sizes in bytes over which the core logs a line: one record (default `1048576`, 1 MiB) and all records of one signed-in caller in an hour (default `67108864`, 64 MiB). `0` turns each off. Nothing is refused for its size ([Evidence size](#evidence-size)). Chart `core.evidenceWarn.recordBytes` and `.senderHourBytes`. |
 | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery the core serves and records an hour (default `60`, 1 to 100000); past it `GET /v1/packets/{id}` is 429 with `Retry-After` and writes no record. [assurance.md](../assurance.md). |
 | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (default `5m`, at most `24h`). `0` turns the check off, and `clearance core` refuses that without `--memory`: a decision record's `ts` is the evaluation's `now` and is verified, so a kept chain never takes an unbounded one. A test core on a fixed clock runs `clearance core --memory --insecure-dev-auth --max-clock-skew 0`. |
 | `CLEARANCE_CORRELATION_BUSINESS_KEY` | The one W3C baggage key whose value a decision's record keeps, hashed, as the claimed `business_ref` (default unset: no baggage is read). A decision whose calling provider has `intent_capture: full` keeps **the value itself**, not a hash. A baggage key is an RFC 7230 token of at most 64 characters; anything else stops the core starting. Setting it without `CLEARANCE_CORRELATION_HMAC_KEY_FILE` stops the core starting. Chart `core.correlation.businessKey`. [evidence.md](../evidence/fields-by-revision.md#trace-and-business-correlation-oc-1) |
@@ -158,7 +160,12 @@ or free text).
 | `clearance_deprecated_use_total` | counter | `item` (a deprecation id from [deprecations.md](../deprecations.md)) | Uses of a deprecated item; no series until one is used. |
 | `clearance_records_written_total` | counter | `kind`: the record kind (a closed list: the kinds `POST /v1/records` takes and the core's own; every record of a tool call, whatever its tool, is `tool.call`). `source`: the name of the provider that wrote the record, as registered in `CLEARANCE_PROVIDERS`, or `core` for the core's own records | Records appended to the evidence chain since the core started, counted once their transaction commits. A repeat the core de-duplicates writes nothing and is not counted. `source` is never read from a request, and a series appears with its first record. |
 | `clearance_records_rejected_total` | counter | `source`: the registered provider's name, as for `clearance_records_written_total`. `reason`: `sender-rate` (the sender was over `CLEARANCE_RECORDS_RATE`, 429) or `busy` (no write slot within `CLEARANCE_RECORDS_INFLIGHT_WAIT`, 503 with `Retry-After`; a request that ended on its own while it waited is not counted) | Writes `POST /v1/records` refused with nothing written. `source` is never read from a request; a series appears with its first refusal. |
+| `clearance_reports_not_acted_on_total` | counter | `source`: the registered provider's name, as for `clearance_records_written_total`. `reason`: `cluster` (the provider may not report for the cluster: its `protection` entries, or another provider's) or `destination` (the report's destination or app is not that of the change it names) | Reports about a change (`deploy.outcome`, `deploy.exception`, `deploy.degraded`) that were recorded with `unattached` and changed nothing. No series until there is one. |
 | `clearance_records_inflight` | gauge | | Writes of `POST /v1/records` in the duplicate lookup and the append now: the slots in use, at most `CLEARANCE_RECORDS_INFLIGHT` (with the bound off, the same count without a ceiling). |
+| `clearance_record_size_bytes` | histogram | `sender`: `caller` (somebody signed in), `no_sign_in` (a request from outside without a sign-in: a packet read by credential, an acceptance receipt, the GitHub webhook, the HCP Terraform run task) or `core` (the core itself) | The size of each record appended to the core's own chain, as stored. Counted once its transaction commits. |
+| `clearance_sender_hour_size_bytes` | histogram | | The size of all records of one signed-in caller in one hour of the clock: one value for each caller and hour, added when the hour has ended. A restart loses the hour that is running. |
+| `clearance_sender_hour_untracked_total` | counter | | Records that `clearance_sender_hour_size_bytes` leaves out, because more than 4,096 callers wrote in that hour. |
+| `clearance_change_size_bytes` | histogram | | The size of a change's own stored record (all its fields as JSON, with its description and its serving objects), each time it is stored. |
 | `clearance_ledger_state` | gauge | `state`: `current`, `checkpointing`, `witness-unavailable`, `witness-rejected`, `stalled` | The [evidence ledger](ledger.md#the-evidence-ledger-c-3)'s state, as in `/readyz`: 1 for the current state, 0 for the other four; all five are always written. |
 | `clearance_ledger_pending_records` | gauge | | Chain records not yet under a witnessed checkpoint (`chain - witnessed` in `/readyz`). |
 | `clearance_ledger_last_witnessed_timestamp_seconds` | gauge | | When the last witnessed checkpoint was stored, Unix seconds. Read from the store at start, so it survives a restart; 0 when there is none. |
@@ -177,6 +184,28 @@ Which provider fills the chain, and with what: `sum by (source, kind) (rate(clea
 Which sender is held back by its rate: `sum by (source) (rate(clearance_records_rejected_total{reason="sender-rate"}[5m]))`.
 Whether the core sheds writes for load: `sum by (source) (rate(clearance_records_rejected_total{reason="busy"}[5m]))`, beside
 `clearance_records_inflight`.
+
+### Evidence size
+
+The core measures how much evidence it is sent, and refuses nothing for its size. The metrics above count by size and never
+name a sender. When a record is over `CLEARANCE_EVIDENCE_WARN_RECORD_BYTES`, or a signed-in caller's records of the hour are
+over `CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES`, the core logs one warning that begins with `evidence size:`. It names the
+sender, the kind of record, its size (`bytes`) and, for a signed-in caller, the size of its records so far this hour
+(`sender_hour_bytes`). It holds no value from the record. There is at most one line an hour for each sender and kind, so after a
+line for one large record there is no second line when the same sender passes the hour's size with that kind.
+
+An hour is an hour of the clock. A sender that writes across the change of the hour can write just under twice the size within
+60 minutes without a line.
+
+Two limits keep the memory and the log small when very many callers write in one hour. Only the first 4,096 callers of an hour
+have a sum, so a later one gets no line for its hour's size, only for one large record. And the core writes at most 4,096 of these
+lines an hour for signed-in callers, all kinds together. `clearance_sender_hour_untracked_total` rises when the first limit is
+reached.
+
+- A sender is whoever signed in to the core. A delegate such as the Slack app signs in as itself, so everybody who uses it
+  counts as one sender.
+- The records of a mirrored stream are not measured here: that sender has a body limit and a rate of its own
+  ([sync](../sync/receivers.md)).
 
 ### Grant feed limit
 

@@ -51,6 +51,10 @@
 //	                              POST /v1/records' writes in flight: slots in the lookup and the append (default 64;
 //	                              0 is no bound) and how long a write waits for one (default 2s). Without a slot a
 //	                              write is 503 with Retry-After: 1 and writes nothing (server.ParseRecordsInflight)
+//	CLEARANCE_EVIDENCE_WARN_RECORD_BYTES, CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES
+//	                              the size of one record (default 1 MiB), and of all records of one signed-in caller in
+//	                              an hour (default 64 MiB), over which the core logs a line; 0 turns each off. Nothing is
+//	                              refused for its size (store.ParseSizeWatch)
 //	CLEARANCE_AUTHZEN_PUBLIC_URL  the https base URL (no path, query or credentials) that GET /.well-known/authzen-configuration
 //	                              names as the policy decision point; unset, that route is 404. Never taken from a
 //	                              request (ParseAuthzenPublicURL)
@@ -121,8 +125,10 @@
 //	_INTERVAL, _MAX_BACKOFF       the sync sender (C-26, syncsend.FromEnv, docs/sync.md): off unless CLEARANCE_SYNC_SEND=true
 //	CLEARANCE_SYNC_RECEIVE, CLEARANCE_SYNC_MAX_ENTRIES, CLEARANCE_SYNC_MAX_BODY, CLEARANCE_SYNC_MAX_RECORDS,
 //	CLEARANCE_SYNC_MAX_STREAM_BODY, CLEARANCE_SYNC_RATE, CLEARANCE_SYNC_MAX_QUEUE,
-//	CLEARANCE_SYNC_REFUSAL_INTERVAL, CLEARANCE_SYNC_WITNESS_KEYS_FILE, CLEARANCE_SYNC_WITNESS_MIN  the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries and the mirrored-stream routes (C-25), off unless
-//	                              CLEARANCE_SYNC_RECEIVE=true; it needs a provider with routes ["sync.entries"] or CLEARANCE_ADMINS
+//	CLEARANCE_SYNC_REFUSAL_INTERVAL, CLEARANCE_SYNC_WITNESS_KEYS_FILE, CLEARANCE_SYNC_WITNESS_MIN,
+//	CLEARANCE_SYNC_REGISTRARS     the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries and
+//	                              the mirrored-stream routes (C-25), off unless CLEARANCE_SYNC_RECEIVE=true; it needs a
+//	                              provider with routes ["sync.entries"], CLEARANCE_ADMINS or CLEARANCE_SYNC_REGISTRARS
 //	CLEARANCE_MODE                standard (default) or hosted-recorder (C-21): a validated preset. hosted-recorder refuses to start
 //	                              without the ledger, with a file log key, without CLEARANCE_SYNC_RECEIVE=true, under
 //	                              --insecure-dev-auth or with a signing key; the clearance token routes answer 501 not-in-this-mode
@@ -225,6 +231,9 @@ type Config struct {
 	// CLEARANCE_RECORDS_INFLIGHT_WAIT, SC-9): FromEnv's default is server.DefaultRecordsInflight and
 	// DefaultRecordsInflightWait; 0 slots is no bound.
 	RecordsInflight server.RecordsInflight
+	// EvidenceWarn is the evidence sizes to log a line at (CLEARANCE_EVIDENCE_WARN_RECORD_BYTES,
+	// CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES, CF-49). Build sets its clock and log. The zero value logs nothing.
+	EvidenceWarn store.SizeWatch
 	// DevRecords is server.Options.DevRecords (GET /v1/dev/records): `clearance core --memory --insecure-dev-auth`.
 	// Build refuses it without Memory.
 	DevRecords bool
@@ -426,6 +435,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		return cfg, err
 	}
 	if cfg.RecordsInflight, err = server.ParseRecordsInflight(get("CLEARANCE_RECORDS_INFLIGHT", ""), get("CLEARANCE_RECORDS_INFLIGHT_WAIT", "")); err != nil {
+		return cfg, err
+	}
+	if cfg.EvidenceWarn, err = store.ParseSizeWatch(get("CLEARANCE_EVIDENCE_WARN_RECORD_BYTES", ""), get("CLEARANCE_EVIDENCE_WARN_SENDER_HOUR_BYTES", "")); err != nil {
 		return cfg, err
 	}
 	parts := []string{get("CLEARANCE_GITHUB_APP_ID", ""), get("CLEARANCE_GITHUB_APP_KEY_FILE", ""),
@@ -692,9 +704,10 @@ type Core struct {
 }
 
 // checkSyncReceive refuses a receiver that would be open or that nobody could use (docs/sync.md): writes are never public.
-// It needs at least one way in: a registered appender (a provider whose routes list sync.entries) or an admin principal
-// (CLEARANCE_ADMINS), who is how a new receiver is bootstrapped; with neither, no one could ever use it. And it never runs
-// under the dev authenticator (`--insecure-dev-auth`), where every bearer token is a principal.
+// It needs at least one way in: a registered appender (a provider whose routes list sync.entries) or somebody who
+// registers streams (CLEARANCE_ADMINS or CLEARANCE_SYNC_REGISTRARS), who is how a new receiver is bootstrapped; with
+// neither, no one could ever use it. And it never runs under the dev authenticator (`--insecure-dev-auth`), where every
+// bearer token is a principal.
 func (c Config) checkSyncReceive() error {
 	if c.SyncReceive == nil {
 		return nil
@@ -707,11 +720,11 @@ func (c Config) checkSyncReceive() error {
 			return nil
 		}
 	}
-	if len(c.Gate.Admins) > 0 {
+	if len(c.Gate.Admins) > 0 || len(c.SyncReceive.Registrars) > 0 {
 		return nil
 	}
 	return errors.New("core: CLEARANCE_SYNC_RECEIVE needs a provider with routes [\"sync.entries\"] in CLEARANCE_PROVIDERS or a principal " +
-		"in CLEARANCE_ADMINS: with neither, no one could use the receiver")
+		"in CLEARANCE_ADMINS or CLEARANCE_SYNC_REGISTRARS: with none of them, no one could use the receiver")
 }
 
 // The deployment modes (CLEARANCE_MODE).
@@ -846,6 +859,11 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 
 // finish wires the core over its store and writes the start checkpoint. A core that cannot be wired is closed.
 func (c *Core) finish(ctx context.Context) error {
+	if wc, ok := c.Store.(store.WrittenCounter); ok {
+		watch := c.Config.EvidenceWarn
+		watch.Now, watch.Log = c.clock, c.log
+		wc.Written().Watch(watch)
+	}
 	if err := c.wire(ctx); err != nil {
 		c.Close()
 		return err
