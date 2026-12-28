@@ -66,7 +66,7 @@ func ask(ctx context.Context, d Deps, cfg Config, root string, req *client.Chang
 	if ch.State != "cleared" {
 		return a, nil
 	}
-	a.Entry = CacheEntry{ID: ch.ID, Tier: ch.Tier, Outage: ch.Outage, Tree: root, CachedAt: now, ExpiresAt: now.Add(cfg.CacheTTL)}
+	a.Entry = CacheEntry{ID: ch.ID, Tier: ch.Tier, Outage: ch.Outage, Tree: root, CachedAt: now, ExpiresAt: now.Add(cfg.CacheTTL), Held: heldClearOf(&ch.Change)}
 	if exp, err := time.Parse(time.RFC3339Nano, ch.ExpiresAt); err == nil && !exp.IsZero() {
 		a.Entry.ExpiresAt = exp
 	}
