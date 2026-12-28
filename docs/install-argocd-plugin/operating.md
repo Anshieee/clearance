@@ -435,10 +435,12 @@ change: it is held for a clearance, or cleared by your policy, like any other. W
 
 You can see it before the upgrade. `clearance-cmp parity` renders each Application with the programs of the **new** Argo CD
 and compares the result with what the Argo CD that runs now has for it. It changes nothing in the cluster. With the programs of
-the Argo CD that runs now it would show no difference.
+the Argo CD that runs now it would show no difference. To answer, Argo CD runs the plugin for each gated Application, so a
+commit that Clearance has not seen yet is registered as a change, as at Argo CD's next refresh.
 
 You need a Linux machine with `docker`, `kubectl` and `jq`, that can reach the cluster and the repositories. The current
-namespace of your kubeconfig must be Argo CD's. Work in an empty directory. First name the versions:
+namespace of your kubeconfig must be Argo CD's, and you must be an administrator of that namespace: `argocd --core` reads
+Argo CD's own Secrets with your kubeconfig. Work in an empty directory. First name the versions:
 
 ```shell
 export RUNS=v3.5.13               # the Argo CD that runs now
