@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -132,7 +133,8 @@ func Doctor(ctx context.Context, env DoctorEnv) []Check {
 	doctorRepos(cfg, add)
 	doctorCache(cfg, add)
 	doctorCaches(env, add)
-	doctorTools(ctx, env, add)
+	doctorTools(ctx, env, cfg, add)
+	doctorToolsDir(env, cfg, add)
 	doctorNetns(env, add)
 	doctorFSSandbox(env, add)
 	doctorLimits(env, cfg, add)
@@ -249,6 +251,8 @@ func settingFix(msg string) string {
 		return trust.EnvIssuer + " is the core's own CLEARANCE_TOKEN_ISSUER; remove it when the core sets none"
 	case strings.HasPrefix(msg, trust.EnvThumbprints):
 		return trust.EnvThumbprints + " is a comma-separated list of RFC 7638 thumbprints (clearance keys thumbprint)"
+	case strings.HasPrefix(msg, ToolsDirEnv):
+		return toolsDirFix + ", or remove " + ToolsDirEnv + " to use the image's own"
 	case strings.Contains(msg, "CLEARANCE_WAIT_IMAGE"):
 		return "give an image reference such as registry.example.test/clearance-wait:v1"
 	}
@@ -531,26 +535,109 @@ func doctorMetrics(env DoctorEnv, add func(level, name, msg, fix string)) {
 	add(levelOK, name, msg, "")
 }
 
-// doctorTools prints each tool's version; a missing tool fails.
-func doctorTools(ctx context.Context, env DoctorEnv, add func(level, name, msg, fix string)) {
+// toolsDirFix is what to do about a tools directory that is not right.
+const toolsDirFix = "mount a directory that holds only helm and kustomize, copied out of the image of the Argo CD that runs, for this node's architecture"
+
+// doctorTools prints where each tool comes from and its version; a missing tool fails. With CLEARANCE_CMP_TOOLS_DIR the
+// image's own helm and kustomize are not looked at, as in a render.
+func doctorTools(ctx context.Context, env DoctorEnv, cfg Config, add func(level, name, msg, fix string)) {
 	for _, t := range []struct {
 		bin  string
 		args []string
 	}{{"git", []string{"--version"}}, {"helm", []string{"version", "--template", "{{.Version}}"}}, {"kustomize", []string{"version"}}} {
-		path, err := env.LookPath(t.bin)
-		if err != nil {
-			add(levelFail, t.bin, t.bin+" is not on PATH", "run the clearance-cmp image: it ships git, helm and kustomize")
-			continue
+		fromDir := cfg.ToolsDir != "" && inToolsDir(t.bin)
+		var path, shown string
+		var err error
+		if fromDir {
+			if checkToolsDir(cfg.ToolsDir, cfg.TokenFile) != nil {
+				add(levelFail, t.bin, "not checked: "+ToolsDirEnv+" cannot be used (see the setting check)", "fix "+ToolsDirEnv+" first")
+				continue
+			}
+			if path, _, err = toolIn(cfg.ToolsDir, t.bin); err != nil {
+				add(levelFail, t.bin, err.Error(), toolsDirFix)
+				continue
+			}
+			shown = filepath.Join(cfg.ToolsDir, t.bin)
+		} else {
+			if path, err = env.LookPath(t.bin); err != nil {
+				add(levelFail, t.bin, t.bin+" is not on PATH", "run the clearance-cmp image: it ships git, helm and kustomize")
+				continue
+			}
+			shown = path
 		}
 		tctx, cancel := context.WithTimeout(ctx, env.Timeout)
 		out, err := env.Run(tctx, path, t.args...)
 		cancel()
 		if err != nil {
-			add(levelFail, t.bin, fmt.Sprintf("%s did not report a version (%v)", path, err), "reinstall the tool or use the clearance-cmp image")
+			fix := "reinstall the tool or use the clearance-cmp image"
+			if fromDir {
+				fix = toolsDirFix
+			}
+			add(levelFail, t.bin, fmt.Sprintf("%s did not report a version (%v)", shown, err), fix)
 			continue
 		}
-		add(levelOK, t.bin, fmt.Sprintf("%s %s", path, firstLine(out)), "")
+		msg := fmt.Sprintf("%s %s", shown, firstLine(out))
+		if fromDir {
+			msg += " (from " + ToolsDirEnv + ")"
+		}
+		add(levelOK, t.bin, msg, "")
 	}
+}
+
+// doctorToolsDir compares the Argo CD version written beside the tools with the argocd-cmp-server that runs, patch version
+// included: after an upgrade of Argo CD that did not move the tools they differ, and a render can too. A warning only: the
+// render still works, and what is cleared is what is applied. Nothing is printed when the setting is unset.
+func doctorToolsDir(env DoctorEnv, cfg Config, add func(level, name, msg, fix string)) {
+	const name = "tools-dir"
+	if cfg.ToolsDir == "" || checkToolsDir(cfg.ToolsDir, cfg.TokenFile) != nil { // the latter is reported with the settings
+		return
+	}
+	file := filepath.Join(cfg.ToolsDir, ToolsVersionFile)
+	fix := "write the version of the Argo CD that helm and kustomize were copied from into it, in one line such as v3.5.13"
+	b, err := readToolsVersion(cfg.ToolsDir)
+	if errors.Is(err, os.ErrNotExist) {
+		add(levelWarn, name, file+" does not exist: which Argo CD the tools come from is not known", fix)
+		return
+	}
+	if err != nil {
+		add(levelWarn, name, fmt.Sprintf("%s cannot be read (%v): which Argo CD the tools come from is not known, and no render is answered from the pre-render cache", file, errReason(err)), fix)
+		return
+	}
+	have, ok := argoRelease(string(b))
+	if !ok {
+		add(levelWarn, name, fmt.Sprintf("%s has no version number: %.64q", file, string(b)), fix)
+		return
+	}
+	read := env.ReadVersion
+	if read == nil {
+		read = ReadArgoVersion
+	}
+	out, err := "", error(nil)
+	if _, err = os.Stat(env.CmpServer); err == nil {
+		out, err = read(env.CmpServer)
+	}
+	if err != nil {
+		add(levelWarn, name, fmt.Sprintf("the tools are those of Argo CD %s; not compared, because the version of %s cannot be read (%v)", have, env.CmpServer, errReason(err)), "compare it with the repo-server's version yourself")
+		return
+	}
+	runs, ok := argoRelease(out)
+	switch {
+	case !ok:
+		add(levelWarn, name, fmt.Sprintf("the tools are those of Argo CD %s; not compared, because the cmp-server's version has no version number: %.64q", have, out), "compare it with the repo-server's version yourself")
+	case runs != have:
+		add(levelWarn, name, fmt.Sprintf("the tools are those of Argo CD %s, but Argo CD %s runs: a chart can render differently here and there", have, runs), "copy helm and kustomize, and the version file, out of the image of the Argo CD that runs")
+	default:
+		add(levelOK, name, fmt.Sprintf("helm and kustomize are those of Argo CD %s, the version that runs", have), "")
+	}
+}
+
+var argoReleaseRE = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)(-rc\.?\d+)?`)
+
+// argoRelease is the x.y.z (with -rcN) in a version as Argo CD or a distribution of it writes it: v3.5.13, 3.5.13+1a2b3c4,
+// argocd: v3.5.13+1a2b3c4.dirty. What follows it is the build, which both sides need not write.
+func argoRelease(s string) (string, bool) {
+	m := argoReleaseRE.FindString(s)
+	return m, m != ""
 }
 
 func firstLine(s string) string {
