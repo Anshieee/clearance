@@ -277,6 +277,24 @@ func TestLongIntegersAreBounded(t *testing.T) {
 	}
 }
 
+// A text of very many short values is refused before it is parsed; one that is only long is not.
+func TestDenseTextIsRefusedFirst(t *testing.T) {
+	for _, s := range []string{"[" + strings.Repeat("1,", maxMarks) + "1]", strings.Repeat("-\n", maxMarks+1), strings.Repeat("{", maxMarks+1)} {
+		if err := dense(s); kind(err) != "ValueError" {
+			t.Errorf("%.6q...: %v", s, err)
+		}
+		if _, err := SafeLoad(s); kind(err) != "ValueError" {
+			t.Errorf("SafeLoad %.6q...: %v", s, err)
+		}
+		if _, err := SafeLoadStream(s); kind(err) != "ValueError" {
+			t.Errorf("SafeLoadStream %.6q...: %v", s, err)
+		}
+	}
+	if _, err := SafeLoad("a: |\n" + strings.Repeat(" one line, of a long text: with marks\n", 100000)); err != nil {
+		t.Errorf("a long text: %v", err)
+	}
+}
+
 func TestErrorMessages(t *testing.T) {
 	if got := (&Error{Msg: "x"}).Error(); got != "yaml: x" {
 		t.Error(got)

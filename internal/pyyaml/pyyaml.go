@@ -52,6 +52,9 @@ func SafeLoadAll(text string, maxNodes int) ([]any, error) {
 
 // SafeLoadStream is SafeLoadAll with one bound for the whole text: its documents together cause at most MaxNodes.
 func SafeLoadStream(text string) ([]any, error) {
+	if err := dense(text); err != nil {
+		return nil, err
+	}
 	c := &constructor{max: MaxNodes}
 	return loadAll(text, func() *constructor { return c })
 }
@@ -76,8 +79,26 @@ func loadAll(text string, next func() *constructor) ([]any, error) {
 	}
 }
 
+// maxMarks bounds the characters of a text that can separate two values. It is far over MaxNodes, because they are also in
+// strings and comments, and it is checked first, because the parser reads a whole document before its nodes are counted.
+const maxMarks = 5 * MaxNodes
+
+func dense(text string) error {
+	n := 0
+	for _, mark := range []string{"\n", ",", ":", "[", "{"} {
+		n += strings.Count(text, mark)
+	}
+	if n > maxMarks {
+		return &ValueError{Msg: "document too large"}
+	}
+	return nil
+}
+
 // SafeLoad is yaml.safe_load(text).
 func SafeLoad(text string) (any, error) {
+	if err := dense(text); err != nil {
+		return nil, err
+	}
 	dec := yaml.NewDecoder(strings.NewReader(text))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
