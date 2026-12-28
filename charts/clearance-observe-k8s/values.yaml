@@ -316,8 +316,10 @@ networkPolicy:
   kubeAPIServer:
     # On Cilium: true also renders a CiliumNetworkPolicy that lets the collector reach the API server (the kube-apiserver
     # entity, ports 443 and 6443) and lets the API server call webhook.port; apiServerCIDRs and controlPlaneCIDRs may then be
-    # empty. It needs enabled: true and the cilium.io/v2 CRDs. Other CNIs: leave it false. On AKS and GKE the entity may not
-    # work for incoming calls: set controlPlaneCIDRs there too (docs/install/values-workloads.md, "On Cilium").
+    # empty. It needs enabled: true and the cilium.io/v2 CRDs. Other CNIs: leave it false.
+    # NOT ENOUGH IN TUNNEL MODE, which is Cilium's default: the audit events are dropped until you also add a policy of your
+    # own for the control-plane nodes. On AKS and GKE the entity may not work for incoming calls either
+    # (docs/install/values-workloads.md, "Audit events on Cilium").
     ciliumEntity: false
   clearanceCIDRs: []
   clearancePorts: [80, 443]

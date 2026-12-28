@@ -173,8 +173,8 @@ The chart then also renders a `CiliumNetworkPolicy` for each pod: the agent, its
 
 - The cluster needs Cilium's resource types (`cilium.io/v2`), and an Argo CD project with an allow list must permit `CiliumNetworkPolicy`.
 - An API server that listens on another port is not reached. Add a `CiliumNetworkPolicy` of your own with that port.
-- **On AKS and GKE** Cilium's documentation warns that the entity may not work for incoming calls. Give `controlPlaneCIDRs` there, or the
-  audit events may not arrive.
+- **The collector's audit events** need more than this setting in Cilium's tunnel mode, which is its default, and may on AKS and GKE:
+  see [Audit events on Cilium](#audit-events-on-cilium).
 - **A log forwarder in the cluster** (`webhook.format: forwarder`) is a pod, not the API server, so the setting does not let its events in.
   Without Cilium, `controlPlaneCIDRs` with the pod network does. On Cilium, add a policy of your own that selects the forwarder's pods
   (names to adapt; the port is `webhook.port`):
@@ -194,6 +194,48 @@ The chart then also renders a `CiliumNetworkPolicy` for each pod: the agent, its
   `--allow-localhost=policy`, allow the entity `host` on port 8080 of the collector yourself.
 
 With `networkPolicy.enabled: false` the setting does nothing.
+
+### Audit events on Cilium
+
+The API server sends its audit events to the collector of `clearance-observe-k8s`. That is a call into the pod, and there the entity
+`kube-apiserver` does not always match. We tested Cilium 1.19.12 and 1.20.6 on a kind cluster:
+
+| Cilium's routing | With `ciliumEntity: true` alone |
+|---|---|
+| Native (`routingMode: native`) | The events arrive. |
+| Tunnel (Cilium's default) | **No event arrives.** Cilium sees the call as coming from a node, not from the API server, and drops it. |
+
+The collector starts and gets Ready in both cases, so check that events arrive.
+
+**In tunnel mode** add a policy of your own that lets the control-plane nodes in (names to adapt; the port is `webhook.port`).
+`fromNodes` needs Cilium's Helm value `nodeSelectorLabels: true`, which is off by default
+([Cilium's documentation](https://docs.cilium.io/en/stable/security/policy/layer3/#node-based)):
+
+```yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: clearance-observe-k8s-control-plane, namespace: clearance-system}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: clearance-observe-k8s}}
+  ingress:
+    - fromNodes:
+        - matchLabels: {node-role.kubernetes.io/control-plane: ""}
+      toPorts: [{ports: [{port: "8443", protocol: TCP}]}]
+```
+
+With it the events arrived on both versions. It lets every process on a control-plane node connect to port 8443 of the collector. The
+collector still accepts events only from a client with a certificate that it trusts.
+
+- **The second way** is Cilium's `policyCIDRMatchMode: nodes`, which Cilium marks as beta. `controlPlaneCIDRs` then works too. Give two
+  addresses for each control-plane node: its own, and its `CiliumInternalIP`, which `kubectl get ciliumnode <node> -o yaml` shows. A new
+  node has new addresses.
+- **`fromEntities: [remote-node]`** in place of `fromNodes` also worked and needs no setting of Cilium, but it lets in every other node of
+  the cluster.
+- **Through a NodePort of another node** no event arrived, with native routing either. Use the Service's `clusterIP`.
+- **Not tested:** AKS, GKE, and a collector on a control-plane node. For AKS and GKE Cilium's documentation says: "The kube-apiserver entity
+  may not work for *ingress traffic* in some Kubernetes distributions, such as Azure AKS and GCP GKE"
+  ([source](https://docs.cilium.io/en/stable/security/policy/layer3/#access-to-from-kube-apiserver)). It names `fromEntities: cluster` as a
+  way out. Do not use that for the collector: it lets in every pod of the cluster.
 
 ### The pod CIDR instead
 
