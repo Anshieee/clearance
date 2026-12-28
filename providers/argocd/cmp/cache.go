@@ -26,6 +26,8 @@ type CacheEntry struct {
 	// Render is the signed render statement of a cleared change that has no live token any more; Token is then empty.
 	Render json.RawMessage `json:"render,omitempty"`
 	Keys   json.RawMessage `json:"keys,omitempty"`
+	// Held is set when the change was held before it was cleared (heldclear.go).
+	Held *heldClear `json:"held,omitempty"`
 }
 
 // Cache is a directory of entries, one file per (app, env, cluster, tree). Only a cleared change is cached.

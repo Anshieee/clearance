@@ -80,6 +80,8 @@ spec:
 cluster: <the cluster's name>
 coreURL: https://<the core>
 protectedNamespaces: [<the protected namespaces>]
+productDomain: clearancehq.dev
+domainMigration: {step: 3}   # for a new install; an existing one keeps its own step
 podSecurity: {ids: platform}
 webhook:
   format: forwarder
@@ -87,7 +89,12 @@ webhook:
 networkPolicy:
   enabled: true
   controlPlaneCIDRs: [<the pod network CIDR: the forwarder runs in openshift-logging, on the pod network>]
+  apiServerCIDRs: [<the API server's addresses>]
+  clearanceCIDRs: [<the core's addresses>]   # for a core in this cluster, use clearancePeers and its pods' port instead
 ```
+
+   The chart refuses an empty list. [The other charts' egress to the core](../install/values-workloads.md#the-other-charts-egress-to-the-core)
+   says how to find the addresses, and has the values for a core in this cluster.
 
 3. Create the forwarder (names to adapt; the service account needs the `collect-audit-logs` cluster role, and the Secret
    `clearance-forwarder-tls` holds the client certificate, its key and the CA that signs the receiver's certificate):

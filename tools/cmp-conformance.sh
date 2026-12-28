@@ -147,6 +147,9 @@ Y
 write "$src/gitops/cluster-a/ci/values.yaml" <<'Y'
 env: ci
 Y
+write "$src/gitops/cluster-a/ci/second.yaml" <<'Y'
+greeting: from-the-second-change
+Y
 double="$work/double"
 mkdir -p "$double/repos/platform" "$double/repos/acme" "$double/repos/other"
 mkrepo "$src/charts" "$double/repos/platform/charts.git" v0.0.1 || die "cannot build the chart repository"
@@ -176,7 +179,7 @@ spec:
           image: $double_image
           imagePullPolicy: Never
           args: [-listen, ":8080", -log, /tmp/register.log, -port-file, /tmp/port, -token, "", -deny, denied, -garble, fault, -git-root, /srv/git,
-                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key"]
+                 -sign, -unsigned, no-token, -other-key, "other-key,held-other-key", -other-tree, other-tree, -hold, "held,held-other-key,gap-none,gap-normal,gap-hard,gap-next,gap-delete-app,gap-delete-ns,gap-again,gap-flush"]
           ports: [{containerPort: 8080}]
           readinessProbe: {httpGet: {path: /healthz, port: 8080}}
           securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
@@ -484,5 +487,137 @@ while :; do
 done
 field held-other-key '{.status.operationState}' | sed 's/^/     /'; echo
 kubectl -n conf-held-other-key get configmap held-other-key-config > /dev/null 2>&1 && bad "held-other-key: applied on another key's token" || ok "held-other-key: nothing was applied"
+
+# ---- a render in the gap between the clear and the end of the wait Job (clearance#801) --------------------------------
+# The sync must wait for the Job until it ends, and no Job may be left. A `seen` line says what was seen.
+step "clearance#801: a render between the clear and the end of the wait Job"
+found="$work/findings.txt"; : > "$found"
+seen() { echo "seen $*" | tee -a "$found"; }
+gap_apps="gap-none gap-normal gap-hard gap-next gap-delete-app gap-delete-ns gap-again gap-flush"
+for a in $gap_apps; do app "$a" "$(chart_params "$charts_url")" 0; done > "$work/gap.yaml"
+apps_deadline=$((SECONDS + timeout))
+kubectl apply -f "$work/gap.yaml" > /dev/null || die "cannot create the Applications"
+for a in $gap_apps; do waiting "$a"; done
+
+renders() { in_register | grep -c "\"app\":\"$1\""; }
+in_register() { kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log 2>/dev/null; }
+jobs_of() { # the wait Jobs left in the app's namespace, one line each
+  kubectl -n "conf-$1" get jobs -o json 2>/dev/null | python3 -c '
+import json, sys
+for j in json.load(sys.stdin)["items"]:
+    m, s = j["metadata"], j.get("status", {})
+    print("uid=%s succeeded=%s active=%s finalizers=%s deleting=%s" % (m["uid"][:8], s.get("succeeded", 0), s.get("active", 0),
+          ",".join(m.get("finalizers", [])) or "-", "yes" if m.get("deletionTimestamp") else "no"))'
+}
+until_done() { # APP SECONDS: the running operation has ended
+  local end=$((SECONDS + $2))
+  while [ "$SECONDS" -lt "$end" ]; do
+    case "$(field "$1" '{.status.operationState.phase}')" in Succeeded|Failed|Error) return 0 ;; esac
+    sleep 1
+  done
+  return 1
+}
+refresh() { # APP normal|hard: ask Argo CD for a refresh, and wait until it has done it (it takes the annotation off)
+  local end=$((SECONDS + 90))
+  kubectl -n "$ns_argo" annotate application "$1" "argocd.argoproj.io/refresh=$2" --overwrite > /dev/null || return 1
+  while [ "$SECONDS" -lt "$end" ]; do
+    [ -z "$(field "$1" '{.metadata.annotations.argocd\.argoproj\.io/refresh}')" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+gap() { # APP none|normal|hard: clear the change for renders, refresh, then let the wait Job read the clear
+  local a="$1" before after left
+  before="$(renders "$a")"
+  in_double --post-data= "http://127.0.0.1:8080/clear-renders/$a" > /dev/null || { bad "$a: the double did not open the gap"; return; }
+  if [ "$2" != none ]; then refresh "$a" "$2" || bad "$a: Argo CD did not do the $2 refresh in 90s"; fi
+  after="$(renders "$a")"
+  sleep 15 # time for the running sync to act on the new render
+  [ "$(field "$a" '{.status.operationState.phase}')" = Running ] && ok "$a: the sync still waits for the Job" || bad "$a: the sync did not run any more before the Job ended"
+  in_double --post-data= "http://127.0.0.1:8080/release/$a" > /dev/null || { bad "$a: the double did not clear its change"; return; }
+  until_done "$a" 120 || bad "$a: the sync had not ended 120s after the clear"
+  sleep 15
+  left="$(jobs_of "$a")"
+  seen "$a: refresh=$2, renders before the Job ended $before -> $after, sync=$(field "$a" '{.status.operationState.phase}'), Jobs left: ${left:-none}"
+  [ -z "$left" ] && ok "$a: no Job is left" || bad "$a: a Job is left"
+  [ "$(field "$a" '{.status.operationState.phase}')" = Succeeded ] && ok "$a: the sync succeeded" || bad "$a: the sync did not succeed: $(field "$a" '{.status.operationState.message}')"
+  kubectl -n "conf-$a" get configmap "$a-config" > /dev/null 2>&1 && ok "$a: its ConfigMap is applied after the clear" || bad "$a: its ConfigMap is not applied"
+}
+gap gap-none none
+gap gap-normal normal
+for a in gap-hard gap-next gap-delete-app gap-delete-ns gap-again; do gap "$a" hard; done
+
+# Argo CD keeps the render with the Job: a later full sync runs the Job again, which ends at once.
+step "clearance#801: a later full sync of the same revision from the kept render"
+last_sync() { kubectl -n "$ns_argo" get application gap-again -o json | python3 -c '
+import json, sys
+s = json.load(sys.stdin)["status"].get("operationState", {})
+hooks = [r for r in s.get("syncResult", {}).get("resources", []) if r["kind"] == "Job"]
+print("%s started=%s hook=%s" % (s.get("phase"), s.get("startedAt"), ",".join(r.get("hookPhase", "?") for r in hooks) or "none"))'; }
+later_sync() { # NAME: the next sync has ended and so has its Job, no Job is left and the ConfigMap is there
+  local now="" left
+  for _ in $(seq 1 60); do
+    now="$(last_sync)"
+    case "$now" in "$previous") ;; Succeeded*|Failed*|Error*) break ;; esac
+    sleep 2
+  done
+  sleep 10
+  left="$(jobs_of gap-again)"
+  seen "gap-again, $1: $now; Jobs left: ${left:-none}"
+  if [ "$now" = "$previous" ]; then bad "gap-again, $1: no sync in 120s"; else
+    case "$now" in "Succeeded "*"hook=Succeeded") ok "gap-again, $1: succeeded, and its Job too" ;; *) bad "gap-again, $1: $now, want both to succeed" ;; esac; fi
+  [ -z "$left" ] && ok "gap-again, $1: no Job is left" || bad "gap-again, $1: a Job is left"
+  kubectl -n conf-gap-again get configmap gap-again-config > /dev/null 2>&1 && ok "gap-again, $1: its ConfigMap is there" || bad "gap-again, $1: its ConfigMap is not there"
+}
+previous="$(last_sync)"
+kubectl -n "$ns_argo" patch application gap-again --type=merge -p '{"operation":{"initiatedBy":{"username":"conformance"},"sync":{"resources":null,"syncStrategy":{"hook":{}}}}}' > /dev/null || bad "gap-again: cannot start a sync"
+later_sync "a full sync"
+
+step "clearance#801: the next held change"
+old="$(jobs_of gap-next)"
+in_double --post-data= http://127.0.0.1:8080/hold/gap-next > /dev/null || bad "gap-next: the double does not hold again"
+kubectl -n "$ns_argo" patch application gap-next --type=json -p '[
+  {"op":"test","path":"/spec/source/plugin/parameters/6/name","value":"valueFiles"},
+  {"op":"replace","path":"/spec/source/plugin/parameters/6/string","value":"cluster-a/base.yaml,cluster-a/ci/values.yaml,cluster-a/ci/second.yaml"}]' > /dev/null || bad "gap-next: cannot change the Application"
+new=""
+for _ in $(seq 1 60); do
+  new="$(jobs_of gap-next)"
+  case "$new" in *active=1*) break ;; esac
+  sleep 2
+done
+seen "gap-next: before the next change: ${old:-none}; 120s at most after it: ${new:-none}; sync=$(field gap-next '{.status.operationState.phase}'): $(field gap-next '{.status.operationState.message}')"
+in_double --post-data= http://127.0.0.1:8080/release/gap-next > /dev/null || bad "gap-next: the double did not clear the second change"
+for _ in $(seq 1 45); do
+  second="$(kubectl -n conf-gap-next get configmap gap-next-config -o jsonpath='{.data.greeting}' 2>/dev/null)"
+  [ "$second" = from-the-second-change ] && break
+  sleep 2
+done
+sleep 10
+seen "gap-next: after the second clear: greeting=$second, sync=$(field gap-next '{.status.operationState.phase}'), Jobs left: $(jobs_of gap-next)"
+[ "$second" = from-the-second-change ] && [ -z "$(jobs_of gap-next)" ] && ok "gap-next: the second change is applied and no Job is left" || bad "gap-next: the second change"
+
+step "clearance#801: deleting the Application with its resources, and the namespace"
+kubectl -n "$ns_argo" patch application gap-delete-app --type=merge -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}' > /dev/null || bad "gap-delete-app: cannot set the finalizer"
+if kubectl -n "$ns_argo" delete application gap-delete-app --timeout=90s > /dev/null 2>&1; then gone="is gone"; else gone="is still there after 90s: $(conditions gap-delete-app)"; bad "gap-delete-app: not deleted in 90s"; fi
+seen "gap-delete-app: the Application $gone; Jobs left: $(jobs_of gap-delete-app)"
+kubectl -n "$ns_argo" delete application gap-delete-ns --timeout=60s > /dev/null 2>&1 || bad "gap-delete-ns: cannot delete the Application alone"
+if kubectl delete namespace conf-gap-delete-ns --timeout=90s > /dev/null 2>&1; then gone="is gone"; else
+  bad "gap-delete-ns: not deleted in 90s"; gone="is still there after 90s: $(kubectl get namespace conf-gap-delete-ns -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type}: {.message}; {end}')"; fi
+seen "gap-delete-ns: the namespace $gone"
+job="$(kubectl -n conf-gap-delete-ns get jobs -o name 2>/dev/null | head -1)"
+if [ -n "$job" ]; then
+  kubectl -n conf-gap-delete-ns patch "$job" --type=merge -p '{"metadata":{"finalizers":null}}' > /dev/null
+  kubectl wait --for=delete namespace/conf-gap-delete-ns --timeout=60s > /dev/null 2>&1 && seen "gap-delete-ns: gone after the Job's finalizer was taken off" || seen "gap-delete-ns: still there without the Job's finalizer"
+fi
+
+# Last: it empties the manifest cache of every Application. An ordinary refresh then renders again.
+step "clearance#801: an empty manifest cache and an ordinary refresh"
+kubectl -n "$ns_argo" rollout restart deploy/argocd-redis > /dev/null && kubectl -n "$ns_argo" rollout status deploy/argocd-redis --timeout=120s > /dev/null || bad "cannot restart Argo CD's redis"
+gap gap-flush normal
+
+echo "== clearance#801: what was seen, Argo CD ${want_argocd:-$chart_version}"
+cat "$found"
+[ -z "${GITHUB_STEP_SUMMARY:-}" ] || { echo "### clearance#801, Argo CD ${want_argocd:-$chart_version}"; sed 's/^/- /' "$found"; } >> "$GITHUB_STEP_SUMMARY"
+collect
 
 finish
