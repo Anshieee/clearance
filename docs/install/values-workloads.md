@@ -170,6 +170,7 @@ changes that: `nodes` for nodes and, only in releases after 1.19, `pods` for pod
   For `clearance-observe-k8s`, select its pods and add the way in for the audit events:
 
   ```yaml
+  spec:
     ingress:
       - fromEntities: [kube-apiserver]
         toPorts: [{ports: [{port: "8443", protocol: TCP}]}]
