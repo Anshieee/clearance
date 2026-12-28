@@ -42,16 +42,16 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # Downloads only (nothing here runs a target binary), so it runs on the build platform, from the pinned Go image.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS tools
 ARG TARGETARCH
-# The tool versions are Argo CD's own (hack/tool-versions.sh of the Argo CD release the repo-server runs: v3.5.13 ships
-# Helm 4.2.1 and kustomize 5.8.3). The generic renderer (docs/gate.md, "Rendering any source") promises the objects
-# Argo CD renders, and a different Helm renders different objects (null values in a values file, for one): move
-# these with Argo CD, and re-run the parity suite when they move.
-ARG HELM_VERSION=v4.2.1
+# Helm is the newest Helm 4 with its fixes, and can be newer than the Helm of the Argo CD beside it; kustomize is the one
+# Argo CD ships (hack/tool-versions.sh of each release; the table is in docs/gate/render-any-source.md, finding 1). The
+# plugin's render is what Argo CD applies, so another version cannot let an uncleared object through, but it can render an
+# object differently, which then needs a new clearance. Re-run the parity suite when one of them moves.
+ARG HELM_VERSION=v4.3.3
 ARG KUSTOMIZE_VERSION=v5.8.3
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) HELM_SHA=479dca836e5b45e8bd222400c5591b0e3a647378f03ff96597180db97c17fdae; KUSTOMIZE_SHA=cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61;; \
-      arm64) HELM_SHA=596b9a73d366c1e72ce67d595c22805480e30914593aafbc9f547694e72814db; KUSTOMIZE_SHA=9867b76482cfc6d25b546abc1d2b5a32bd137505aba640649b4b378f64f6d68f;; \
+      amd64) HELM_SHA=6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656; KUSTOMIZE_SHA=cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61;; \
+      arm64) HELM_SHA=4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637; KUSTOMIZE_SHA=9867b76482cfc6d25b546abc1d2b5a32bd137505aba640649b4b378f64f6d68f;; \
       *) echo "unsupported arch ${TARGETARCH}"; exit 1;; \
     esac; \
     curl -fsSL --retry 8 --retry-all-errors -o /tmp/helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-${TARGETARCH}.tar.gz"; \
@@ -70,7 +70,7 @@ FROM --platform=$BUILDPLATFORM tools AS tool-licenses
 COPY tools/licenses/main.go /licensing/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     GOTOOLCHAIN=go1.27.1 go run /licensing/main.go programs -out /out/licenses \
-      /usr/local/bin/helm=helm.sh/helm/v4@${HELM_VERSION}=h1:esMHK7az2udPJvsRLA1EsxB7lJwqXcsb3biYnlFIjrg= \
+      /usr/local/bin/helm=helm.sh/helm/v4@${HELM_VERSION}=h1:vg9PIJylWMmDbodbGctjtV+BOwRk+wzXLcJvRvCecGA= \
       /usr/local/bin/kustomize=sigs.k8s.io/kustomize/kustomize/v5@${KUSTOMIZE_VERSION}=h1:SJXKgCEb4Ru+8PrhwQ+ORAASc2rPWBneHjh4fKTXPWY=,sigs.k8s.io/kustomize/api@v0.21.3=h1:DXGrbifGrAd+7AQ75Kx/tVhr+RLMCZFfAYl61HOR3T0=,sigs.k8s.io/kustomize/cmd/config@v0.21.3=h1:/G7n3/SM3o5IxVxHY3+3/qPBliMtE5UcMAzbabkBuM4=,sigs.k8s.io/kustomize/kyaml@v0.21.3=h1:4ygzLsc8B1ep9dFuEivrJ2lFIAglL19dhPrWp1ioceY=
 
 FROM ${BASE_IMAGE}

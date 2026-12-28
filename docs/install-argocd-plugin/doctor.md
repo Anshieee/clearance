@@ -60,7 +60,7 @@ ok    core-auth      the core accepted the token (an authenticated read of a cha
 ok    chart-repos    https://git.example.test/platform/charts.git is allowed as https://git.example.test/platform/charts
 ok    cache          /tmp/clearance-cmp-cache is writable
 ok    git            /usr/bin/git git version 2.49.1
-ok    helm           /usr/local/bin/helm v4.2.1
+ok    helm           /usr/local/bin/helm v4.3.3
 ok    kustomize      /usr/local/bin/kustomize v5.8.3
 warn  netns          unavailable: renders run WITHOUT a private network namespace (...)  fix: optional hardening: ...
 ok    fs-sandbox     on: render steps can read only the system directories, their source and their own scratch; the token is out of their reach (Landlock, mode try)
