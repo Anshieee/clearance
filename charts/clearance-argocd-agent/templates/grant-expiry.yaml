@@ -338,10 +338,28 @@ spec:
   egress:
     - to: [{namespaceSelector: {}}]
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+    {{- if .Values.networkPolicy.apiServerCIDRs }}
     - to:
         {{- range .Values.networkPolicy.apiServerCIDRs }}
         - ipBlock: {cidr: {{ . }}}
         {{- end }}
       ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    {{- end }}
+{{- if (.Values.networkPolicy.kubeAPIServer).ciliumEntity }}
+---
+# Cilium: the API server is the kube-apiserver entity, which a NetworkPolicy ipBlock does not match
+# (networkPolicy.kubeAPIServer.ciliumEntity). Cilium allows what this policy or the NetworkPolicy allows.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ $name }}-kube-apiserver
+  labels: {{- include "agent.ge.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: {{- include "agent.ge.selector" . | nindent 6 }}
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "443", protocol: TCP}, {port: "6443", protocol: TCP}]}]
+{{- end }}
 {{- end }}
 {{- end }}

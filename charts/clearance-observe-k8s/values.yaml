@@ -296,8 +296,8 @@ hostAliases: []
 # default; turn it on with the CIDRs.
 # With the policy on, an empty list is refused, because a rule without addresses allows every address. [0.0.0.0/0] allows every
 # IPv4 address; add ::/0 for IPv6.
-# On Cilium an address never matches a node or a pod of the cluster: use clearancePeers for a core in the cluster, and a
-# CiliumNetworkPolicy of your own for the API server (docs/install/values-workloads.md has it).
+# On Cilium an address never matches a node or a pod of the cluster: use clearancePeers for a core in the cluster, and
+# kubeAPIServer.ciliumEntity for the API server.
 #
 # clearanceCIDRs and clearancePorts open the rule to the core and the api. A NetworkPolicy is checked after a Service address
 # is translated to a pod address, so with the core in this cluster a Service ClusterIP never matches: clearanceCIDRs must
@@ -313,6 +313,12 @@ networkPolicy:
   enabled: false
   controlPlaneCIDRs: []
   apiServerCIDRs: []
+  kubeAPIServer:
+    # On Cilium: true also renders a CiliumNetworkPolicy that lets the collector reach the API server (the kube-apiserver
+    # entity, ports 443 and 6443) and lets the API server call webhook.port; apiServerCIDRs and controlPlaneCIDRs may then be
+    # empty. It needs enabled: true and the cilium.io/v2 CRDs. Other CNIs: leave it false. On AKS and GKE the entity may not
+    # work for incoming calls: set controlPlaneCIDRs there too (docs/install/values-workloads.md, "On Cilium").
+    ciliumEntity: false
   clearanceCIDRs: []
   clearancePorts: [80, 443]
   clearancePeers: []

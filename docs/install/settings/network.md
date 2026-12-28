@@ -120,7 +120,7 @@ More: [NetworkPolicy](../values-workloads.md#networkpolicy).
 | `networkPolicy.postgres.port` | number | `5432` | 4 | The database's port. |
 | `networkPolicy.kubeAPIServer.cidrs` | list | `["0.0.0.0/0"]` | 2 | The API server's addresses. The default is every address: narrow it. |
 | `networkPolicy.kubeAPIServer.ports` | list | `[443, 6443]` | 4 | The API server's ports. |
-| `networkPolicy.kubeAPIServer.ciliumEntity` | true or false | `false` | 1 | Set it to true on Cilium. Without it every caller gets 401 there. |
+| `networkPolicy.kubeAPIServer.ciliumEntity` | true or false | `false` | 1 | Set it to true on Cilium. Without it every caller gets 401 there. The agent chart and `clearance-observe-k8s` have the same setting. |
 | `networkPolicy.extraEgress` | list | `[]`, not used until you set it | 2, sign-in | More places the core and the API may reach: your identity provider, GitHub, Backstage. |
 | `networkPolicy.dns.namespace` | text | `kube-system` | 3, OpenShift | The namespace of the cluster's DNS. OpenShift's is `openshift-dns`. |
 | `networkPolicy.dns.podSelector` | map | `{"k8s-app": "kube-dns"}` | 3, OpenShift | The labels of the DNS pods. |

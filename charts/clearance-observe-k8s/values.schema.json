@@ -587,6 +587,16 @@
         "apiServerCIDRs": {
           "type": "array"
         },
+        "kubeAPIServer": {
+          "type": "object",
+          "properties": {
+            "ciliumEntity": {
+              "type": "boolean",
+              "description": "On Cilium: also render a CiliumNetworkPolicy for the API server (the kube-apiserver entity). The API server's address lists may then be empty."
+            }
+          },
+          "additionalProperties": false
+        },
         "clearanceCIDRs": {
           "type": "array"
         },

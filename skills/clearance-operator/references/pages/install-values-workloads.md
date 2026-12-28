@@ -108,6 +108,7 @@ beside it. On Cilium that does not include the cluster's own nodes and pods ([be
 | Value | Meaning |
 |---|---|
 | `networkPolicy.apiServerCIDRs` | The agent and `clearance-observe-k8s` only: the API server's addresses, which the pod reads the cluster through. They are the addresses behind the `kubernetes` Service, not its ClusterIP: `kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes`. |
+| `networkPolicy.kubeAPIServer.ciliumEntity` | The agent and `clearance-observe-k8s` only, default `false`. Set it to true on Cilium: the API server is then allowed without its addresses, and `apiServerCIDRs` and `controlPlaneCIDRs` may be empty ([On Cilium](#on-cilium)). |
 | `networkPolicy.controlPlaneCIDRs` | `clearance-observe-k8s` only: the addresses that may call the audit webhook and the probe port, so the control plane nodes (`kubectl get nodes -o wide`). With a managed control plane your provider names them. |
 | `networkPolicy.clearanceCIDRs` | `ipBlock` peers. With the core in the same cluster they must cover the core's and the api's **pod** addresses (the cluster's pod CIDR, or a narrower range), not a Service ClusterIP. With the core reached from outside the cluster, its addresses (the ingress or load balancer). |
 | `networkPolicy.clearancePorts` | Default `[80, 443]`. With the core in the same cluster, the core's and the api's **container** ports (8080 with the `clearance` chart, or its `tls.port` with TLS on), not the Service ports. From outside, the ingress or Service ports. |
@@ -150,29 +151,46 @@ changes that: `nodes` for nodes and, only in releases after 1.19, `pods` for pod
 `networkPolicy.enabled` in these charts, and without that setting:
 
 - For a core in the cluster use `clearancePeers`, not `clearanceCIDRs`.
-- For an API server that runs on the cluster's nodes, `apiServerCIDRs` and `controlPlaneCIDRs` have no effect, but must not be empty.
-  Add a `CiliumNetworkPolicy` of your own. Cilium allows what either policy allows. For the agent (its grant-expiry webhook needs
-  the same, with its own labels):
+- For an API server that runs on the cluster's nodes set `kubeAPIServer.ciliumEntity: true`. `apiServerCIDRs` and `controlPlaneCIDRs`
+  have no effect there, and may then be empty:
+
+  ```yaml
+  networkPolicy:
+    enabled: true
+    kubeAPIServer: {ciliumEntity: true}
+    clearancePeers:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
+        podSelector: {matchLabels: {app.kubernetes.io/instance: clearance}}
+    clearancePorts: [8080]
+  ```
+
+The chart then also renders a `CiliumNetworkPolicy` for each pod: the agent, its grant-expiry webhook and the collector of
+`clearance-observe-k8s`. It allows calls to the entity `kube-apiserver` on ports 443 and 6443, and for the collector calls from it to
+`webhook.port`. Cilium allows what either policy allows, so addresses that you give stay in force. Before you turn it on:
+
+- The cluster needs Cilium's resource types (`cilium.io/v2`), and an Argo CD project with an allow list must permit `CiliumNetworkPolicy`.
+- An API server that listens on another port is not reached. Add a `CiliumNetworkPolicy` of your own with that port.
+- **On AKS and GKE** Cilium's documentation warns that the entity may not work for incoming calls. Give `controlPlaneCIDRs` there, or the
+  audit events may not arrive.
+- **A log forwarder in the cluster** (`webhook.format: forwarder`) is a pod, not the API server, so the setting does not let its events in.
+  Without Cilium, `controlPlaneCIDRs` with the pod network does. On Cilium, add a policy of your own that selects the forwarder's pods
+  (names to adapt; the port is `webhook.port`):
 
   ```yaml
   apiVersion: cilium.io/v2
   kind: CiliumNetworkPolicy
-  metadata: {name: clearance-argocd-agent-kube-apiserver, namespace: clearance}
+  metadata: {name: clearance-observe-k8s-forwarder, namespace: clearance-system}
   spec:
-    endpointSelector: {matchLabels: {app.kubernetes.io/name: clearance-argocd-agent}}
-    egress:
-      - toEntities: [kube-apiserver]
-        toPorts: [{ports: [{port: "443", protocol: TCP}, {port: "6443", protocol: TCP}]}]
-  ```
-
-  For `clearance-observe-k8s`, select its pods and add the way in for the audit events:
-
-  ```yaml
-  spec:
+    endpointSelector: {matchLabels: {app.kubernetes.io/name: clearance-observe-k8s}}
     ingress:
-      - fromEntities: [kube-apiserver]
+      - fromEndpoints:
+          - matchLabels: {k8s:io.kubernetes.pod.namespace: <the forwarder's namespace>, <a label of its pods>: <its value>}
         toPorts: [{ports: [{port: "8443", protocol: TCP}]}]
   ```
+- The kubelet's probes need no rule, because Cilium lets a node reach its own pods. Only if Cilium runs with
+  `--allow-localhost=policy`, allow the entity `host` on port 8080 of the collector yourself.
+
+With `networkPolicy.enabled: false` the setting does nothing.
 
 ### The pod CIDR instead
 
