@@ -248,7 +248,18 @@ which the plugin does not support: its repo-server is older than the plugin's mi
 - **OpenShift GitOps' own `argocd-cmp-server`.** Its `argocd-cmp-server` is linked against glibc. The image runs it as it is,
   so the `ArgoCD` patch needs no init container. Plugin images before 0.69.0 were Alpine (musl) and could not start it;
   if you added an init container that copies a static upstream `argocd-cmp-server` into the sidecar, remove it and point
-  the sidecar's command back at `/var/run/argocd/argocd-cmp-server`.
+  the sidecar's command back at `/var/run/argocd/argocd-cmp-server`. A patch of `sidecarContainers` leaves
+  `spec.repo.initContainers` as it is, so this is a step of its own. Do it after the sidecar has the new image and command: a sidecar
+  that still starts the copied file cannot start without it. First see what the field holds, then empty it. For an instance of
+  your own, put its namespace and name in place of `openshift-gitops`:
+
+  ```shell
+  oc -n openshift-gitops get argocd openshift-gitops -o jsonpath='{.spec.repo.initContainers[*].name}'
+  oc -n openshift-gitops patch argocd openshift-gitops --type merge -p '{"spec":{"repo":{"initContainers":null}}}'
+  ```
+
+  The patch removes **every** init container in the field. If one of them is yours for another purpose, delete only the old
+  entry with `oc edit`.
 - **No fixed UID.** The example sets no `runAsUser` and no `fsGroup`. The repo-server's SCC (`restricted-v2`) assigns an
   arbitrary UID in group 0 and an `fsGroup` from the namespace's range. The image is group-0 writable where it must be
   (`/home/argocd`), and the token's `defaultMode: 0440` makes it readable by that group. CI runs the image's smoke
