@@ -138,6 +138,7 @@ For a core in the same cluster, select its pods (labels from the `clearance` cha
 networkPolicy:
   enabled: true
   apiServerCIDRs: [<the API server's addresses>]   # the agent and observe-k8s only
+  controlPlaneCIDRs: [<the control plane nodes' addresses>]   # observe-k8s only
   clearancePeers:
     - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
       podSelector: {matchLabels: {app.kubernetes.io/instance: clearance}}
