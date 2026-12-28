@@ -165,7 +165,7 @@ func TestAStaleSignInIsExit4WithSignInAgain(t *testing.T) {
 		h.signIn(jwt(map[string]any{"iss": "https://idp.example", "aud": "clearance", "preferred_username": "erin",
 			"exp": t0.Add(time.Hour).Unix(), "iat": t0.Unix(), "auth_time": t0.Add(-age).Unix()}))
 		code, _, errs := h.run((*Env).ChangesClear, "c-1", "--yes")
-		if code != ExitUnauthorized || strings.Contains(errs, "sign out at the provider") != reused || strings.Contains(errs, "sign in again (") == reused ||
+		if code != ExitUnauthorized || strings.Contains(errs, "sign out at the provider") != reused || strings.Contains(errs, "sign in again (`clearance login --fresh`)") == reused || !strings.Contains(errs, "login --fresh") ||
 			!strings.Contains(errs, "clearance login") || !strings.Contains(errs, "15m0s") {
 			t.Errorf("a sign-in %s older than its token: %d %q", age, code, errs)
 		}

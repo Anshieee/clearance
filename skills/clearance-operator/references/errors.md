@@ -37,7 +37,7 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 - Where you see it: HTTP 401, with max_age and age in the body
 - What it means: The person's sign-in is older than this action allows, or no sign-in time was sent.
 - The usual cause: Clearing a tier 2 or tier 3 change and opening or closing break-glass can need a recent sign-in. The limit is set by the CLEARANCE_FRESH_AUTH_* settings.
-- The fix: Sign in again (clearance login), then repeat the action. If it is refused again, the identity provider may have reused your old sign-in: sign out there in your browser first.
+- The fix: Sign in again (clearance login --fresh, or clearance login where that is not set up), then repeat the action. If it is refused again, the identity provider may have reused your old sign-in: sign out there in your browser first.
 - Page: https://docs.clearancehq.dev/e/DG-AUTH-NOT-FRESH/
 
 ### DG-AUTH-TIME

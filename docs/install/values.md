@@ -99,7 +99,7 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Variable | Meaning |
 |---|---|---|
-| `oidc.issuer`, `oidc.audience` | `CLEARANCE_OIDC_ISSUER`, `CLEARANCE_OIDC_AUDIENCE` | People's OIDC issuer and audience, together or not at all. |
+| `oidc.issuer`, `oidc.audience` | `CLEARANCE_OIDC_ISSUER`, `CLEARANCE_OIDC_AUDIENCE` | People's OIDC issuer and audience, together or not at all. For `clearance login --fresh`, also register its redirect address at the issuer ([login --fresh](../cli/commands.md#login-fresh)). |
 | `oidc.allowedUsers` | `CLEARANCE_OIDC_ALLOWED_USERS` | Required with an issuer: an issuer that federates GitHub signs in anyone. |
 | `oidc.jwksURL`, `oidc.userClaim` | `CLEARANCE_OIDC_JWKS_URL`, `CLEARANCE_OIDC_USER_CLAIM` | Defaults `<issuer>/keys`, `email`. |
 | `foreignClusters[]` (`cluster`, `issuer`, `serviceAccounts`, `jwksURL`) | `CLEARANCE_FOREIGN_CLUSTERS` | Workloads of other clusters, such as a portal on another cluster, as a list (JSON in the variable). Each entry needs all but `jwksURL`, the issuer must be `https`, and no two share an issuer or a name. |

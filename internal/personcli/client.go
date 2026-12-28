@@ -51,9 +51,10 @@ type APIError struct {
 	// Rule, Hint and MaxAge are the core's refusal fields (a gate rule such as DG-AUTH-NOT-FRESH, what to do, and for
 	// that rule the longest sign-in age the action allows).
 	Rule, Hint, MaxAge string
-	// OldSession is set on a DG-AUTH-NOT-FRESH refusal of a token whose sign-in was already old when it was issued: the
-	// IdP reused a session, so signing in again may give the same old sign-in.
-	OldSession bool
+	// SignInTime and OldSession are about the token of a DG-AUTH-NOT-FRESH refusal. SignInTime: it says when the person
+	// signed in, so `login --fresh` works with this IdP. OldSession: that sign-in was already old when the token was issued;
+	// the IdP reused a session, so a plain login may give the same old sign-in.
+	SignInTime, OldSession bool
 	// RetryAfter is the Retry-After header of the answer ("" when absent), as sent.
 	RetryAfter string
 	// From names the server that answered, for messages ("" is clearance-api).
@@ -156,6 +157,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, body
 		ae := &APIError{Status: resp.StatusCode, Message: msg, Rule: body.Rule, Hint: body.Hint, MaxAge: body.MaxAge, From: c.Name, RetryAfter: resp.Header.Get("Retry-After")}
 		if ae.Rule == ruleNotFresh {
 			cl, err := ParseClaims(c.Token)
+			ae.SignInTime = err == nil && !cl.AuthTime.IsZero()
 			ae.OldSession = err == nil && cl.signInAge() > reusedSession
 		}
 		return nil, ae
@@ -233,7 +235,9 @@ func mapError(err error) *exitError {
 	if errors.As(err, &ae) {
 		switch {
 		case ae.Status == 401 && ae.Rule == ruleNotFresh && ae.OldSession:
-			return fail(ExitUnauthorized, "%s. The identity provider had reused an older sign-in, so `clearance login` alone may not help: sign out at the provider in your browser, then run `clearance login`", strings.TrimSuffix(ae.Message, "."))
+			return fail(ExitUnauthorized, "%s. The identity provider had reused an older sign-in, so `clearance login` alone may not help. Run `clearance login --fresh`, or sign out at the provider in your browser and then run `clearance login`", strings.TrimSuffix(ae.Message, "."))
+		case ae.Status == 401 && ae.Rule == ruleNotFresh && ae.SignInTime:
+			return fail(ExitUnauthorized, "sign in again (`clearance login --fresh`): %s", ae.Message)
 		case ae.Status == 401 && ae.Rule == ruleNotFresh:
 			return fail(ExitUnauthorized, "sign in again (`clearance login`): %s", ae.Message)
 		case ae.Status == 401:

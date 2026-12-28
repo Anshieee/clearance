@@ -96,6 +96,7 @@ type Claims struct {
 	Subject  string
 	Username string
 	Email    string
+	Nonce    string
 	Exp, Iat time.Time
 	// AuthTime is when the person signed in at the IdP; zero when the token does not say, or says it in another form.
 	AuthTime time.Time
@@ -128,7 +129,9 @@ func ParseClaims(tok string) (Claims, error) {
 		Email string          `json:"email"`
 		Exp   float64         `json:"exp"`
 		Iat   float64         `json:"iat"`
-		Auth  json.RawMessage `json:"auth_time"` // raw: one in another form must not make the token unreadable
+		// raw: one in another form must not make the token unreadable
+		Auth  json.RawMessage `json:"auth_time"`
+		Nonce json.RawMessage `json:"nonce"`
 	}
 	if json.Unmarshal(raw, &p) != nil {
 		return Claims{}, errors.New("not a JWT")
@@ -147,6 +150,7 @@ func ParseClaims(tok string) (Claims, error) {
 	if p.Iat > 0 {
 		c.Iat = time.Unix(int64(p.Iat), 0).UTC()
 	}
+	_ = json.Unmarshal(p.Nonce, &c.Nonce)
 	var auth float64
 	if json.Unmarshal(p.Auth, &auth) == nil && auth > 0 {
 		c.AuthTime = time.Unix(int64(auth), 0).UTC()
