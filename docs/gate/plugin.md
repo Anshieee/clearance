@@ -90,6 +90,8 @@ The stamp is a content hash, not a secret; admission (G-ARGO-2's policy) matches
 
 ### Record-only mode (OS-3, Built; live check pending)
 
+Seen on OpenShift Local on 2026-12-23: two changes were recorded and not held. The checks that this package still owes are not all done.
+
 `CLEARANCE_CMP_MODE=record-only` (default `enforce`) makes the plugin **register every render and never act on the
 answer**. It gets the tier and the decision, writes the manifests with no stamp and **no PreSync wait Job**, and never
 refuses a render: a hold, a denial and an unreachable core are each a line on stderr, and the render goes through. (A render
