@@ -8,6 +8,10 @@ Product domain: {{ include "observe.domain" . }}{{ if not (trim (toString (.Valu
 WARNING: alerts.enabled and networkPolicy.enabled are set, but networkPolicy.metricsFrom is empty: the NetworkPolicy blocks the
 metrics port, so Prometheus cannot scrape the PodMonitor. Name your Prometheus's pods or namespace in networkPolicy.metricsFrom.
 {{- end }}
+{{- if and .Values.networkPolicy.enabled (.Values.networkPolicy.kubeAPIServer).ciliumEntity }}
+WARNING: networkPolicy.kubeAPIServer.ciliumEntity is set. If Cilium runs in tunnel mode (its default), the API server's audit events
+are dropped until you add a CiliumNetworkPolicy of your own for the control-plane nodes: docs/install/values-workloads.md, "Audit events on Cilium".
+{{- end }}
 {{- with include "observe-k8s.renamed" . }}
 DEPRECATED: these setting names changed. The old names still work until the next major chart version (docs/deprecations.md).{{ . }}
 {{- end }}

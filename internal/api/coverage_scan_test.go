@@ -43,7 +43,7 @@ func TestCoverageScopeListAndHealthBeforeDoNotReadTheHealthHistory(t *testing.T)
 	    END || jsonb_build_object('seq', i, 'boundary', 'deployment',
 	      'ts', to_char(timestamp '2026-11-01 00:00:00' + i * interval '1 minute', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
 	      'detail', (SELECT string_agg(md5(i::text || k::text), '') FROM generate_series(1, 90) k)),
-	    timestamp '2026-11-01 00:00:00' + i * interval '1 minute'
+	    (timestamp '2026-11-01 00:00:00' + i * interval '1 minute') AT TIME ZONE 'UTC'
 	  FROM generate_series(0, 19999) i`); err != nil {
 		t.Fatal(err)
 	}
