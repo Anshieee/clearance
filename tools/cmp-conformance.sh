@@ -764,7 +764,7 @@ move() { # VERSION: Git asks for another version, whose change is held; it must 
 }
 greeting() { kubectl -n conf-compare get configmap compare-config -o jsonpath='{.data.greeting}' 2> /dev/null; }
 server_side_diff() {
-  local i="" out=""
+  local i="" out="" end=""
   # As in an install: the version that runs was synced before the namespace was protected, and the label comes after the grant.
   server_side compare > "$work/compare.yaml"
   apps_deadline=$((SECONDS + timeout))
@@ -804,7 +804,8 @@ server_side_diff() {
     # The denied version differs in both objects, since each names its tree. So for drift Git goes back to version two, with automated
     # syncs off, and one object is changed by hand.
     ask two manual
-    for i in $(seq 1 20); do refresh compare normal; [ "$(field compare '{.status.sync.status}')" = Synced ] && break; sleep 3; done
+    end=$((SECONDS + 120)) # a refresh that Argo CD never does ends the loop, so that the job still collects what it saw
+    while [ "$SECONDS" -lt "$end" ]; do refresh compare normal || break; [ "$(field compare '{.status.sync.status}')" = Synced ] && break; sleep 3; done
     [ "$(field compare '{.status.sync.status}')" = Synced ] && ok "compare: back at version two, in sync" || bad "compare: not in sync at version two: $(compared compare)"
     kubectl -n conf-compare patch configmap compare-other --type=merge -p '{"data":{"same":"by-hand"}}' > /dev/null || bad "compare: cannot change compare-other"
     sleep 3
