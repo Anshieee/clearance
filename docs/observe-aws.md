@@ -18,8 +18,8 @@ ids: [O-4]
 
 Status: **Built**, tested with fixtures and fakes (the digest chain with a generated key, the queue, the reconciler in both
 arrival orders, the whole path through a real in-memory core), and **run against one lab account** (2026-11-11): a security group changed in the
-console was recorded with the person and the diff, and its removal closed it. Not tried live, as far as our records show: an organization with several accounts, and
-the check of a digest that AWS signed. Code: `providers/observe-aws`. It reads AWS and never writes
+console was recorded with the person and the diff, and its removal closed it. The signature check was also run on one digest that AWS signed, from a real organization trail (2026-11-10).
+Not tried live, as far as our records show: the collector on an organization with several accounts. Code: `providers/observe-aws`. It reads AWS and never writes
 it (SQS consumption is the one write, the collector's own messages).
 
 ```
