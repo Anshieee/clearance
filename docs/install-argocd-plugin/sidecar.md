@@ -58,6 +58,30 @@ turn enforcement on.
 true` makes it Deny once the grant-expiry webhook enforces ([gate.md](../gate/argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built)).
 No separate installer step renders the policy.
 
+**Server-side diff.** Argo CD can compare an application with a dry run of a server-side apply. It does so when the controller's setting
+or the annotation `argocd.argoproj.io/compare-options: ServerSideDiff=true` asks for it, and from Argo CD 3.6 also for every application
+with the sync option `ServerSideApply=true`. With `gate.enforce: true` that works from the agent chart 0.81.0. Before that version the
+policy refuses the dry run while a change is held, or after it was denied: the application is `Unknown`, no sync starts and no wait Job
+comes. Nothing gets through. With an older chart, turn server-side diff off for the application:
+
+```yaml
+metadata:
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=false
+```
+
+- **A protected namespace with no active grant** refuses the dry run on every version, so an application there can still be `Unknown`.
+- **An application with `ServerSideApply=true` has no `last-applied-configuration`**, so the agent cannot compare the content of its live
+  objects with the stamp ([the exception scan](../gate/argo-agent.md)). It still checks each stamp against the grant.
+
+**Wait for the agent's report before the next change.** After you label a namespace as protected, wait until the agent has
+reported the version that runs before you push the next change. It takes up to 3 minutes.
+`GET /v1/clearances/<change id>` then shows `outcome.applied: true`, and the agent's log says `outcome posted` with the
+application's name. In the same way, let a sync end before you push the next change. A new change that comes earlier can end the
+clearance of the version that runs, and the namespace then has no active grant. Argo CD's writes there are all refused with
+`no params found for policy binding`. Approve the waiting change, or push a new commit and have it cleared. Denying the waiting
+change does not help.
+
 **More than one Argo CD on the cluster.** The policy matches the controllers it is told about and no other: an Argo CD
 instance that is not listed can, with RBAC, delete a protected Namespace, take its label off and write anything in it, even
 with `gate.enforce: true`. List every other application controller of the cluster in the agent chart (from 0.77.0; needs

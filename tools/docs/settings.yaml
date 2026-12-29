@@ -1318,7 +1318,7 @@ pages:
           - set: networkPolicy.kubeAPIServer.ports
             text: "The API server's ports."
           - set: networkPolicy.kubeAPIServer.ciliumEntity
-            text: "Set it to true on Cilium. Without it every caller gets 401 there."
+            text: "Set it to true on Cilium. Without it every caller gets 401 there. The agent chart and `clearance-observe-k8s` have the same setting; in Cilium's tunnel mode the collector of `clearance-observe-k8s` also needs a policy of your own."
           - set: networkPolicy.extraEgress
             text: "More places the core and the API may reach: your identity provider, GitHub, Backstage."
             empty: unused
