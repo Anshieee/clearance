@@ -11,7 +11,8 @@ The text names no advisory, because the issue and the run's log are public befor
 use it on your own machine, never in a workflow.
 
 The advisories come from two lists, because each has some that the other lacks: the project's own, which has a new one first,
-and GitHub's reviewed database. The project's version ranges are free text, so a pin is compared with the fixed versions; of a range only its start is read.
+and GitHub's reviewed database. The project's version ranges are free text, so a pin is compared with the fixed versions; of a range only its start is read,
+and below it a pin counts as not affected only when the whole text is one plain range.
 """
 import json
 import re
@@ -21,6 +22,7 @@ import sys
 REPOS = {"helm": "helm/helm", "kustomize": "kubernetes-sigs/kustomize"}
 MODULES = {"helm": "helm.sh/helm/v{}", "kustomize": "sigs.k8s.io/kustomize/kustomize/v{}"}
 VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
+ONE_RANGE = re.compile(r"\s*(>=?)\s*(v?\d+\.\d+\.\d+)\s*(?:,?\s*<=?\s*v?\d+\.\d+\.\d+\s*)?")
 
 
 class CheckError(Exception):
@@ -54,6 +56,8 @@ def pins(dockerfile, workflows):
         raise CheckError("no workflow pins Helm")
     for v, names in ci.items():
         where = "CI" if len(ci) == 1 else "CI (" + ", ".join(sorted(names)) + ")"
+        if (where, "helm") in out:  # another version in the same files
+            where += f", {show(v)}"
         out[where, "helm"] = v
     return out
 
@@ -87,6 +91,9 @@ def lacks_fix(pin, fixed, affected=""):
     vs = [tuple(map(int, m)) for m in VERSION.findall(fixed or "")]
     if not vs:
         return None
+    one = ONE_RANGE.fullmatch(affected or "")
+    if one and (pin < parse(one[2]) or one[1] == ">" and pin == parse(one[2])):
+        return False  # older than the fault
     same = [v for v in vs if v[0] == pin[0]]
     if not same:
         if min(vs)[0] < pin[0]:

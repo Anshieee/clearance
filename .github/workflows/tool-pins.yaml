@@ -17,7 +17,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tool-pins-${{ github.ref }}
+  group: tool-pins-${{ github.event_name }}-${{ github.ref }}  # a run by hand does not stop the weekly one
   cancel-in-progress: true
 jobs:
   tool-pins:

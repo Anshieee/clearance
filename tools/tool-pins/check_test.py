@@ -27,6 +27,10 @@ class Pins(unittest.TestCase):
         self.assertEqual(got["CI (a.yaml)", "helm"], (3, 22, 2))
         self.assertEqual(got["CI (b.yaml)", "helm"], (3, 21, 3))
 
+    def test_two_versions_in_one_workflow(self):
+        got = check.pins(DOCKERFILE, {"a.yaml": "  one:\n    env:\n      HELM_VERSION: v3.21.3\n  two:\n    env:\n      HELM_VERSION: v3.22.2\n"})
+        self.assertEqual(sorted(v for (where, _), v in got.items() if where.startswith("CI (a.yaml)")), [(3, 21, 3), (3, 22, 2)])
+
     def test_a_missing_pin_is_an_error(self):
         for d, w in (("", WORKFLOWS), (DOCKERFILE, {}), (DOCKERFILE.replace("v4.2.1", "latest"), WORKFLOWS)):
             with self.assertRaises(check.CheckError):
@@ -61,6 +65,15 @@ class Advisories(unittest.TestCase):
         self.assertIs(check.lacks_fix((3, 21, 3), "4.1.4", ">=4.0.0,<=4.1.3"), False)
         self.assertIs(check.lacks_fix((3, 21, 3), "4.1.4", "<=4.1.3"), True)
         self.assertIs(check.lacks_fix((4, 1, 3), "4.1.4", ">=4.0.0,<=4.1.3"), True)
+
+    def test_a_pin_older_than_the_fault(self):
+        for pin, affected, want in (
+            ((4, 2, 1), ">=4.3.0, <4.3.3", False), ((4, 3, 0), ">=4.3.0, <4.3.3", True), ((4, 3, 2), ">=4.3.0, <4.3.3", True), ((4, 3, 3), ">=4.3.0, <4.3.3", False),
+            ((4, 2, 9), ">= v4.3.0", False), ((4, 3, 0), ">4.3.0,<=4.3.2", False), ((4, 3, 1), ">4.3.0,<=4.3.2", True),
+            # Not one plain range: the pin stays reported.
+            ((4, 2, 1), "<4.3.3", True), ((4, 2, 1), "<=4.2.4, >=4.3.0 <4.3.3", True), ((4, 2, 1), ">=4.3.0 or older with plugins", True), ((4, 2, 1), None, True),
+        ):
+            self.assertIs(check.lacks_fix(pin, "4.3.3", affected), want, (pin, affected))
 
     def test_the_module_names_the_major(self):
         a = adv("GHSA-x", ("helm.sh/helm/v4", "4.3.3"))
