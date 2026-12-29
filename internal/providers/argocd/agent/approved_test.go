@@ -341,7 +341,7 @@ func newRealCore(t *testing.T) *realCore {
 	delete(live.Annotations, agent.AnnGrant)
 	w.kube.objs["app-a"] = []agent.ObjectDetail{live}
 	st := memory.New()
-	svc := gate.NewService(gate.Config{Verifiers: []string{"ci"}, Protected: []string{"hangar-none/*"}}, st, w.clock.now)
+	svc := gate.NewService(gate.Config{Verifiers: []string{"ci"}, Protected: []string{"hangar-prod/*"}}, st, w.clock.now)
 	svc.Tokens = &gate.Tokens{Signer: w.feeds.signer, Issuer: "clearance", TTL: 15 * time.Minute}
 	svc.Directory = groups{"user:erin": {"group:default/team"}}
 	return &realCore{w, st, svc, hash}
