@@ -360,7 +360,7 @@ func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey 
 		}
 		w = waitingOutcome{app, a.targetOf(ctx, app), objs}
 	}
-	req, err := a.outcomeOf(ctx, app, w.to, w.objs, false)
+	req, err := a.outcomeOf(ctx, w.app, w.to, w.objs, false)
 	if errors.Is(err, errFeedWait) {
 		a.mu.Lock()
 		if a.waiting == nil {
@@ -372,7 +372,7 @@ func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey 
 	if err != nil {
 		return err
 	}
-	return a.sendOutcome(ctx, app, appKey, opKey, req)
+	return a.sendOutcome(ctx, w.app, appKey, opKey, req)
 }
 
 // sendOutcome posts req, the outcome of app's operation opKey, and notes that it is posted.
