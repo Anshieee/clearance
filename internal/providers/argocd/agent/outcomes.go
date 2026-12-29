@@ -102,7 +102,15 @@ func (a *Agent) HandleApplication(ctx context.Context, app Application) error {
 }
 
 func (a *Agent) handleApp(ctx context.Context, app Application, force bool) error {
-	if !a.protectedProject(app.Project) || app.Op == nil || !Terminal(app.Op.Phase) || app.Op.StartedAt == "" {
+	if !a.protectedProject(app.Project) || app.Op == nil || app.Op.StartedAt == "" {
+		return nil
+	}
+	appKey, opKey := app.Namespace+"/"+app.Name, OperationKey(app)
+	if err := a.postWaiting(ctx, app, appKey, opKey); err != nil {
+		a.log.Warn("the outcome of the operation before is not posted (retried)", "app", appKey, "err", err)
+		return err
+	}
+	if !Terminal(app.Op.Phase) {
 		return nil
 	}
 	// A project can hold environments the gate does not protect (a staging beside a gated prod). The agent may read only
@@ -115,7 +123,6 @@ func (a *Agent) handleApp(ctx context.Context, app Application, force bool) erro
 	if _, ok := protected[app.DestNS]; !ok {
 		return nil
 	}
-	appKey, opKey := app.Namespace+"/"+app.Name, OperationKey(app)
 	a.mu.Lock()
 	done := a.st.Outcomes[appKey] == opKey
 	a.mu.Unlock()
@@ -219,7 +226,9 @@ type stamps struct {
 // stampsOf reads the stamps of the live objects objs after op. When op did not succeed, the live objects can still carry the
 // change before it, which this operation did not touch. So only what it wrote counts then, and only when that names exactly one
 // change: without a change id there is no tree and no release either.
-func (a *Agent) stampsOf(op *Operation, objs []ObjectDetail) stamps {
+//
+// Objects that agree on a tree and carry no change id are those of a held render: approvedChange then says which change of t it was.
+func (a *Agent) stampsOf(ctx context.Context, op *Operation, objs []ObjectDetail, t target, last bool) (stamps, error) {
 	failed := op.Phase != "Succeeded"
 	if failed {
 		objs = writtenBy(op, objs, a.cfg.Wait)
@@ -227,10 +236,16 @@ func (a *Agent) stampsOf(op *Operation, objs []ObjectDetail) stamps {
 	tree, mixedTree := stampOf(objs, AnnTree)
 	change, mixedChange := stampOf(objs, AnnGrant)
 	rel, mixedRel := releaseOf(objs, a.cfg.ReleaseAnnotation)
-	if failed && change == "" {
-		return stamps{mixed: mixedChange}
+	if change == "" && !mixedChange && tree != "" {
+		var err error
+		if change, err = a.approvedChange(ctx, op, objs, tree, t, last); err != nil {
+			return stamps{}, err
+		}
 	}
-	return stamps{tree: tree, change: change, release: rel, mixed: mixedTree || mixedChange || mixedRel}
+	if failed && change == "" {
+		return stamps{mixed: mixedChange}, nil
+	}
+	return stamps{tree: tree, change: change, release: rel, mixed: mixedTree || mixedChange || mixedRel}, nil
 }
 
 func trimSHA(s string) string { return strings.TrimPrefix(s, "sha256:") }
@@ -249,8 +264,20 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	if err != nil {
 		return nil, err
 	}
+	return a.outcomeOf(ctx, app, a.targetOf(ctx, app), objs, false)
+}
+
+func (a *Agent) targetOf(ctx context.Context, app Application) target {
+	return target{cluster: a.cfg.Cluster, env: a.attributedEnv(ctx, app), app: a.attributedApp(app)}
+}
+
+// outcomeOf is the outcome of app's operation on to, which left objs. last is for approvedChange.
+func (a *Agent) outcomeOf(ctx context.Context, app Application, to target, objs []ObjectDetail, last bool) (*client.RecordRequest, error) {
 	op := app.Op
-	st := a.stampsOf(op, objs)
+	st, err := a.stampsOf(ctx, op, objs, to, last)
+	if err != nil {
+		return nil, err
+	}
 	rev := firstRevision(op.Revisions)
 	if rev == "" {
 		rev = firstRevision(app.Revisions)
@@ -287,10 +314,10 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name,
 		"name": SourceName, "event_id": EventID(OperationKey(app))}
 	req := &client.RecordRequest{Kind: "deploy.outcome", Record: client.ProviderEvent{
-		App:    client.String(a.attributedApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
+		App:    client.String(to.app), // the app a change is registered under, not the Application's <app>-<env> name
 		Target: client.String(fmt.Sprintf("%s/%s@%s", app.DestNS, app.Name, rev)),
 		Result: client.String(result),
-		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": a.attributedEnv(ctx, app),
+		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": to.env,
 			"application": app.Name, "namespace": app.DestNS},
 		Outcome: out, Source: src}}
 	if len(change_) > 0 {
@@ -323,10 +350,33 @@ func (a *Agent) environment(ctx context.Context, ns string) string {
 }
 
 func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey string) error {
-	req, err := a.OutcomeRecord(ctx, app)
+	a.mu.Lock()
+	w, ok := a.waiting[appKey]
+	a.mu.Unlock()
+	if !ok || OperationKey(w.app) != opKey {
+		objs, err := a.tracked(ctx, app)
+		if err != nil {
+			return err
+		}
+		w = waitingOutcome{app, a.targetOf(ctx, app), objs}
+	}
+	req, err := a.outcomeOf(ctx, w.app, w.to, w.objs, false)
+	if errors.Is(err, errFeedWait) {
+		a.mu.Lock()
+		if a.waiting == nil {
+			a.waiting = map[string]waitingOutcome{}
+		}
+		a.waiting[appKey] = w
+		a.mu.Unlock()
+	}
 	if err != nil {
 		return err
 	}
+	return a.sendOutcome(ctx, w.app, appKey, opKey, req)
+}
+
+// sendOutcome posts req, the outcome of app's operation opKey, and notes that it is posted.
+func (a *Agent) sendOutcome(ctx context.Context, app Application, appKey, opKey string, req *client.RecordRequest) error {
 	ref, err := a.core.Record(ctx, req)
 	if err != nil {
 		return fmt.Errorf("posting deploy.outcome: %w", err)
@@ -334,6 +384,7 @@ func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.st.Outcomes[appKey] = opKey
+	delete(a.waiting, appKey)
 	if ref.Duplicate {
 		// The core already holds this operation's outcome (another replica, or this one before a restart, posted it): done.
 		a.log.Debug("outcome already recorded", "app", appKey, "operation", opKey, "seq", ref.Seq)

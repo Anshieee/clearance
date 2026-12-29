@@ -53,6 +53,7 @@ func TestAFailedSyncNamesOnlyTheChangeItWrote(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
+			w.feeds.publish() // it lists no change
 			w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
 			live := func(kind, name, change string) agent.ObjectDetail {
 				tree := oldTree
