@@ -23,7 +23,9 @@ Try a non-production cluster first.
 The flow below (sections 1 to 4, with a check after each, and putting the manifest back if the API server does not
 return) was run by script on a throwaway Kubernetes 1.36 cluster: real collector, delivery, refusals, no
 Secret value in the queue, rollback. The flag names were checked against the `kube-apiserver` 1.36.5 and 1.37.0
-binaries. The kubeadm section below is the v1beta4 form (Kubernetes 1.31 and later) and has not been run.
+binaries. The kubeadm section has two forms. The
+v1beta3 form was tried on a kind cluster with Kubernetes 1.35, where the API server took the flags. The v1beta4 form has
+not been run.
 
 ## 0. What you need
 
@@ -166,7 +168,20 @@ nodes:
     kubeadmConfigPatches:
       - |
         kind: ClusterConfiguration
-        apiVersion: kubeadm.k8s.io/v1beta4
+        apiVersion: kubeadm.k8s.io/v1beta3 # Kubernetes 1.35 and older
+        apiServer:
+          extraArgs:
+            audit-policy-file: /etc/kubernetes/audit/audit-policy.yaml
+            audit-webhook-config-file: /etc/kubernetes/audit/webhook.kubeconfig
+            audit-webhook-mode: batch
+            audit-webhook-version: audit.k8s.io/v1
+            audit-webhook-batch-max-wait: 5s
+            audit-webhook-batch-buffer-size: "50000"
+          extraVolumes:
+            - {name: audit, hostPath: /etc/kubernetes/audit, mountPath: /etc/kubernetes/audit, readOnly: true, pathType: DirectoryOrCreate}
+      - |
+        kind: ClusterConfiguration
+        apiVersion: kubeadm.k8s.io/v1beta4 # Kubernetes 1.36 and newer
         apiServer:
           extraArgs:
             - {name: audit-policy-file, value: /etc/kubernetes/audit/audit-policy.yaml}
@@ -177,6 +192,13 @@ nodes:
             - {name: audit-webhook-batch-buffer-size, value: "50000"}
           extraVolumes:
             - {name: audit, hostPath: /etc/kubernetes/audit, mountPath: /etc/kubernetes/audit, readOnly: true, pathType: DirectoryOrCreate}
+```
+
+kind takes the patch whose version fits the cluster and ignores the other without a message, so keep both. Then check that
+the API server has the flags:
+
+```bash
+docker exec <cluster>-control-plane grep audit-webhook /etc/kubernetes/manifests/kube-apiserver.yaml
 ```
 
 For an existing cluster, do step 4 inside the control-plane node (`ssh` to it, or `docker exec -it <cluster>-control-plane
