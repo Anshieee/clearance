@@ -1,9 +1,11 @@
 package agent_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -262,6 +264,55 @@ func TestAChangeThatLeftTheFeedDuringTheOperation(t *testing.T) {
 	}
 }
 
+// The clearances that left the feed are remembered up to a number, the last to leave first; those in the feed do not count towards it.
+func TestTheRememberedClearancesHaveALimit(t *testing.T) {
+	old := agent.SetApprovedMax(2)
+	defer agent.SetApprovedMax(old)
+	w := newWorld(t)
+	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+	const n = 5
+	var hashes []string
+	var claims []token.Claims
+	for i := range n {
+		o, hash := stamped(t, "ConfigMap", fmt.Sprintf("cfg-%d", i), "app-a", "web", "", hex("c"))
+		delete(o.Annotations, agent.AnnGrant)
+		w.kube.objs["app-a"] = append(w.kube.objs["app-a"], o)
+		hashes = append(hashes, hash)
+		id := fmt.Sprintf("ch-%016d", i)
+		c := claim(w.feeds, id, "app-a", t0, cmap(o.Name, hash))
+		c.Nonce = fmt.Sprintf("n-%d", i)
+		claims = append(claims, c)
+	}
+	objs := w.kube.objs["app-a"]
+	named := func(i int) bool {
+		t.Helper()
+		w.kube.objs["app-a"] = objs[i : i+1]
+		req, err := w.a.OutcomeRecord(bg, webApp(opFrom("Succeeded", t0, "abc123")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := req.Record.Change["id"].(string)
+		if id != "" && id != claims[i].Subject {
+			t.Fatalf("object %d (%s): the outcome names %s", i, hashes[i], id)
+		}
+		return id != ""
+	}
+	// All in the feed: more than the limit, and none is dropped. Then they leave it one by one, the first one first.
+	for left := range n + 1 {
+		w.clock.add(time.Minute)
+		w.feeds.claims = claims[left:]
+		w.feeds.publish()
+		if err := w.sync(); err != nil {
+			t.Fatal(err)
+		}
+		for i := range n {
+			if want := i >= left-2; named(i) != want {
+				t.Errorf("%d have left the feed: clearance %d is remembered %t, want %t", left, i, !want, want)
+			}
+		}
+	}
+}
+
 type groups map[string][]string
 
 func (g groups) Groups(_ context.Context, person string) []string { return g[person] }
@@ -466,5 +517,38 @@ func TestTheRunningVersionKeepsItsGrantWhenTheNextRenderNamesTheOtherChange(t *t
 				r.granted(fmt.Sprintf("day %d", day+1))
 			}
 		})
+	}
+}
+
+// With the policy in Warn an unapproved tree goes live, and its change can be approved before the outcome of that sync is posted. The
+// approval is not what let it through, so the outcome does not name the change, and the log has both times.
+func TestALateApprovalIsNotNamedByTheSyncBeforeIt(t *testing.T) {
+	r := newRealCore(t)
+	var logs bytes.Buffer
+	agent.SetLog(r.a, slog.New(slog.NewTextHandler(&logs, nil)))
+	id := r.held(7, "a")
+	r.clock.add(time.Minute)
+	early := r.app("web-prod")
+	early.UID, early.SyncState, early.Health = "uid-app", "Synced", "Healthy"
+	early.Op = opFrom("Succeeded", r.clock.now(), "abc123")
+	r.clock.add(2 * time.Minute)
+	decided := r.clock.now()
+	r.approve(id)
+	r.pass()
+	req, err := r.a.OutcomeRecord(bg, early)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Record.Change["id"] != nil {
+		t.Errorf("the outcome of the sync before the approval names %v", req.Record.Change["id"])
+	}
+	for _, want := range []string{"decided after the operation ended", "change=" + id, "ended=" + early.Op.FinishedAt, "decided=" + decided.UTC().Format("2006-01-02T15:04:05")} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("the log does not have %q:\n%s", want, logs.String())
+		}
+	}
+	// The next sync, after the approval, is the change's.
+	if got := r.synced(); got != id {
+		t.Errorf("the sync after the approval names %q, want %s", got, id)
 	}
 }

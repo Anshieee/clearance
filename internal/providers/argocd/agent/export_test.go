@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"time"
 )
 
@@ -50,3 +51,9 @@ func (a *Agent) GrantDelay() time.Duration { return a.grantDelay() }
 
 // GrantedIDs is grantedIDs, for the test of a namespace with two active grants.
 var GrantedIDs = grantedIDs
+
+// SetApprovedMax sets how many clearances that left the feed are remembered, for a test, and returns the old number.
+func SetApprovedMax(n int) int { old := approvedMax; approvedMax = n; return old }
+
+// SetLog gives a its log, for a test that reads it.
+func SetLog(a *Agent, l *slog.Logger) { a.log = l }

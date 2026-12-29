@@ -22,6 +22,9 @@ const (
 	approvedWait = 10 * time.Minute
 )
 
+// approvedMax is how many clearances the agent remembers beyond the last feed's own. Those that left the feed first go first.
+var approvedMax = 5000
+
 // seenClaim is a clearance and when a verified feed last listed it.
 type seenClaim struct {
 	c    *token.Claims
@@ -36,13 +39,25 @@ func (a *Agent) noteClaims(claims []*token.Claims) {
 	if a.seen == nil {
 		a.seen = map[string]seenClaim{}
 	}
+	listed := make(map[string]bool, len(claims))
 	for _, c := range claims {
-		a.seen[c.Subject] = seenClaim{c, now}
+		a.seen[c.Subject], listed[c.Subject] = seenClaim{c, now}, true
 	}
+	var gone []string // no longer in the feed
 	for id, s := range a.seen {
-		if now.Sub(s.last) > approvedKeep {
+		switch {
+		case now.Sub(s.last) > approvedKeep:
 			delete(a.seen, id)
+		case !listed[id]:
+			gone = append(gone, id)
 		}
+	}
+	if len(gone) <= approvedMax {
+		return
+	}
+	slices.SortFunc(gone, func(x, y string) int { return a.seen[x].last.Compare(a.seen[y].last) })
+	for _, id := range gone[:len(gone)-approvedMax] {
+		delete(a.seen, id)
 	}
 }
 
@@ -54,8 +69,13 @@ type target struct{ cluster, env, app string }
 // the feed in the transaction that clears a change, so a feed read after the operation has every change that was cleared before it. An
 // error means that this feed could not be read, and the outcome waits.
 func (a *Agent) approvedChange(ctx context.Context, op *Operation, objs []ObjectDetail, tree string, t target) (string, error) {
-	if id := a.approvedAmong(op, objs, tree, t); id != "" || a.feeds == nil {
+	id, late := a.approvedAmong(op, objs, tree, t)
+	if id != "" {
 		return id, nil
+	}
+	if a.feeds == nil {
+		a.logLate(late, op, t)
+		return "", nil
 	}
 	if err := a.readClaims(ctx); err != nil {
 		if end, perr := time.Parse(time.RFC3339, op.FinishedAt); perr == nil && a.now().Sub(end) < approvedWait {
@@ -65,7 +85,19 @@ func (a *Agent) approvedChange(ctx context.Context, op *Operation, objs []Object
 			"environment", t.env, "tree", tree, "err", err)
 		return "", nil
 	}
-	return a.approvedAmong(op, objs, tree, t), nil
+	if id, late = a.approvedAmong(op, objs, tree, t); id == "" {
+		a.logLate(late, op, t)
+	}
+	return id, nil
+}
+
+// logLate says which clearances fit but for the time of the decision. Both times are in the line, because one is from the core's clock
+// and the other from Argo CD's.
+func (a *Agent) logLate(late []*token.Claims, op *Operation, t target) {
+	for _, c := range late {
+		a.log.Info("the outcome names no change: the one with these objects was decided after the operation ended", "app", t.app,
+			"environment", t.env, "change", c.Subject, "decided", c.Clearance.DecidedAt, "ended", op.FinishedAt)
+	}
 }
 
 // readClaims reads the feed for its clearances alone. The grants, and the seq that the grant loop goes by, stay as they are.
@@ -82,25 +114,31 @@ func (a *Agent) readClaims(ctx context.Context) error {
 	return nil
 }
 
-func (a *Agent) approvedAmong(op *Operation, objs []ObjectDetail, tree string, t target) string {
+// approvedAmong is the change among the remembered clearances, or "" and those that fit but were decided too late.
+func (a *Agent) approvedAmong(op *Operation, objs []ObjectDetail, tree string, t target) (id string, late []*token.Claims) {
 	began, err := time.Parse(time.RFC3339, op.StartedAt)
 	if err != nil {
-		return ""
+		return "", nil
 	}
 	ended, err := time.Parse(time.RFC3339, op.FinishedAt)
 	if err != nil {
-		return ""
+		return "", nil
 	}
 	a.mu.Lock()
 	var fit []*token.Claims
 	for _, s := range a.seen {
-		if !s.last.Before(began) && covers(s.c, objs, tree, t) && !decidedAfter(s.c, ended) {
-			fit = append(fit, s.c)
+		if s.last.Before(began) || !covers(s.c, objs, tree, t) {
+			continue
 		}
+		if decidedAfter(s.c, ended) {
+			late = append(late, s.c)
+			continue
+		}
+		fit = append(fit, s.c)
 	}
 	a.mu.Unlock()
 	if len(fit) == 0 {
-		return ""
+		return "", late
 	}
 	// Two changes can have the same tree (two pull requests). The commit that was synced tells them apart, or else the later decision.
 	var synced []*token.Claims
@@ -123,11 +161,12 @@ func (a *Agent) approvedAmong(op *Operation, objs []ObjectDetail, tree string, t
 	}
 	a.log.Info("the outcome's change id is from the signed clearance: the applied objects carry none", "app", t.app,
 		"environment", t.env, "change", fit[0].Subject)
-	return fit[0].Subject
+	return fit[0].Subject, nil
 }
 
-// decidedAfter says whether c was decided after the second in which the operation ended: then it is not what let the objects through. A
-// time that cannot be read counts as after.
+// decidedAfter says whether c was decided after the second in which the operation ended: then it is not what let the objects through (a
+// policy in Warn lets an unapproved tree through, and its approval can follow before the outcome is posted). The two times are from two
+// clocks, and there is no allowance for that. A time that cannot be read counts as after.
 func decidedAfter(c *token.Claims, ended time.Time) bool {
 	at, err := time.Parse(time.RFC3339, c.Clearance.DecidedAt)
 	return err != nil || at.Truncate(time.Second).After(ended)
