@@ -595,6 +595,19 @@ gap() { # APP none|normal|hard: clear the change for renders, refresh, then let 
   kubectl -n "conf-$a" get configmap "$a-config" > /dev/null 2>&1 && ok "$a: its ConfigMap is applied after the clear" || bad "$a: its ConfigMap is not applied"
 }
 gap gap-none none
+# What was applied is the render that Argo CD kept from the hold: it has the tree and no change id. An ordinary refresh finds no difference,
+# because that render is kept (24 hours by default, and no refresh or setting here shortens it). So nothing puts the id on the objects soon,
+# and the agent's outcome takes it from the signed clearance (docs/gate/argo-agent.md, "Outcomes").
+gate_stamps() { kubectl -n conf-gap-none get configmap gap-none-config -o json 2> /dev/null | python3 -c '
+import json, sys
+print(*sorted({k.rsplit("/", 1)[-1] for k in json.load(sys.stdin)["metadata"].get("annotations", {})} & {"tree", "rendered", "grant"}))'; }
+kept="$(gate_stamps)" kept_sync="$(field gap-none '{.status.operationState.startedAt}')" kept_renders="$(renders gap-none)"
+[ "$kept" = "rendered tree" ] && ok "gap-none: the applied render is the kept one, with no change id" || bad "gap-none: want the stamps rendered and tree alone, have: ${kept:-none}"
+refresh gap-none normal || bad "gap-none: Argo CD did not do the refresh in 90s"
+sleep 10
+[ "$(field gap-none '{.status.sync.status}') $(field gap-none '{.status.operationState.startedAt}') $(gate_stamps)" = "Synced $kept_sync $kept" ] &&
+  ok "gap-none: after an ordinary refresh it is in sync, with no new sync" || bad "gap-none: after an ordinary refresh: $(field gap-none '{.status.sync.status}'), a sync of $(field gap-none '{.status.operationState.startedAt}') (before: $kept_sync), stamps $(gate_stamps)"
+seen "gap-none: after the clear, an ordinary refresh: renders $kept_renders -> $(renders gap-none), stamps $(gate_stamps)"
 gap gap-normal normal
 for a in gap-hard gap-next gap-delete-app gap-delete-ns gap-again; do gap "$a" hard; done
 
