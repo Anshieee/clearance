@@ -56,6 +56,27 @@ the policy did less than its name says. From 0.81.0 the chart does not render, a
 - A list that is too narrow cuts the pod off. After the upgrade, look at the pod's log for connections that time out.
 - An upgrade that is refused changes nothing: the release you have keeps running.
 
+## 0.81.0: a number given as text is used as written, or refused {#chart-number-forms}
+
+This is for an install that gives one of the settings below as text, in quotes or with `--set-string`. A number without quotes works
+as before. Until now a text with a leading zero became another number, and nothing said so: `core.recordsInflight.max: "0100"` gave
+64, and `"08"` turned the bound off.
+
+**Before you upgrade**, look at the values you set, and write the number you want without quotes and without a leading zero.
+
+| Setting | Newly refused, as text | Write |
+| --- | --- | --- |
+| `core.recordsInflight.max` | a leading zero, more than 100000 | 0 to 100000; 0 turns the bound off |
+| `core.recordsRateLimit.burst` | more than 10000000 | 1 to 10000000 |
+| `extauthz.maxCallsInFlight` | a leading zero | 1 to 10000 |
+
+In the `clearance-argocd-agent` chart, `alerts.checkedAtStaleAfter`, `statusHeartbeat` and `grantExpiry.maxCacheAge` are durations.
+There `010m` is now 10 minutes in the chart's checks and in its alert, as it always was in the agent; they used 8. A pair of values
+that passed the checks because of that can now be refused, such as a heartbeat of `010m` with a threshold of `9m`. A number of more
+than 9 digits is refused too.
+
+An upgrade that is refused changes nothing: the message names the setting, and the release you have keeps running.
+
 ## 0.78.0: the chart's database outlives the release
 
 This is for an install with `cnpg.enabled: true`. From 0.78.0 an uninstall, `cnpg.enabled` set back to `false`, an Argo CD

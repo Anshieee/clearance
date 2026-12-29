@@ -14,9 +14,9 @@ func TestANumberRendersAsWrittenOrIsRefused(t *testing.T) {
 		good, bad                             []string
 	}{
 		{"full-values.yaml", "core.recordsInflight.max", "t-clearance-core", "CLEARANCE_RECORDS_INFLIGHT",
-			[]string{"0", "8", "100", "100000"}, []string{"08", "0100", "00", "-1", "1.5", "x", "100001", huge}},
+			[]string{"0", "8", "100", "100000"}, []string{"08", "0100", "00", "-1", "1.5", "x", "<nil>", "100001", huge}},
 		{"full-values.yaml", "core.recordsRateLimit.burst", "t-clearance-core", "CLEARANCE_RECORDS_BURST",
-			[]string{"1", "500", "10000000"}, []string{"0", "08", "0100", "10000001", huge}},
+			[]string{"1", "500", "10000000"}, []string{"0", "08", "0100", "<nil>", "10000001", huge}},
 		{"extauthz-values.yaml", "extauthz.maxCallsInFlight", "t-clearance-extauthz", "CLEARANCE_EXTAUTHZ_MAX_CALLS",
 			[]string{"1", "16", "10000"}, []string{"0", "08", "0100", "1.5", "10001", huge}},
 	} {
