@@ -1,0 +1,168 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jfillman/clearance/internal/token"
+)
+
+// Argo CD keeps a held render (24 hours by default) and applies it when the wait ends, so the objects of an approved change often carry
+// its tree and no change id. The outcome of that sync takes the id from the clearances of the signed feed instead (approvedChange).
+
+const (
+	// approvedKeep is how long the agent remembers a clearance after the last feed that listed it: an outcome can be of an operation
+	// that began while it was listed.
+	approvedKeep = 24 * time.Hour
+	// approvedWait is how long an outcome waits, from the end of its operation, for a feed that cannot be read or verified. After it the
+	// outcome is posted without a change id.
+	approvedWait = 10 * time.Minute
+)
+
+// seenClaim is a clearance and when a verified feed last listed it.
+type seenClaim struct {
+	c    *token.Claims
+	last time.Time
+}
+
+// noteClaims remembers the clearances of a verified feed.
+func (a *Agent) noteClaims(claims []*token.Claims) {
+	now := a.now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.seen == nil {
+		a.seen = map[string]seenClaim{}
+	}
+	for _, c := range claims {
+		a.seen[c.Subject] = seenClaim{c, now}
+	}
+	for id, s := range a.seen {
+		if now.Sub(s.last) > approvedKeep {
+			delete(a.seen, id)
+		}
+	}
+}
+
+// target is what a clearance and an outcome are both of.
+type target struct{ cluster, env, app string }
+
+// approvedChange is the change whose clearance covers what op applied to t: the objects objs, stamped with tree and with no change id. ""
+// is none. It asks the clearances that the feeds listed since op began, and when none of them fits, a feed that it reads now: the core signs
+// the feed in the transaction that clears a change, so a feed read after the operation has every change that was cleared before it. An
+// error means that this feed could not be read, and the outcome waits.
+func (a *Agent) approvedChange(ctx context.Context, op *Operation, objs []ObjectDetail, tree string, t target) (string, error) {
+	if id := a.approvedAmong(op, objs, tree, t); id != "" || a.feeds == nil {
+		return id, nil
+	}
+	if err := a.readClaims(ctx); err != nil {
+		if end, perr := time.Parse(time.RFC3339, op.FinishedAt); perr == nil && a.now().Sub(end) < approvedWait {
+			return "", fmt.Errorf("the objects carry no change id, and the grant feed cannot say which change they are: %w", err)
+		}
+		a.log.Warn("the outcome names no change: its objects carry no change id, and the grant feed cannot be read", "app", t.app,
+			"environment", t.env, "tree", tree, "err", err)
+		return "", nil
+	}
+	return a.approvedAmong(op, objs, tree, t), nil
+}
+
+// readClaims reads the feed for its clearances alone. The grants, and the seq that the grant loop goes by, stay as they are.
+func (a *Agent) readClaims(ctx context.Context) error {
+	body, err := a.feeds.Feed(ctx, a.cfg.Cluster)
+	if err != nil {
+		return err
+	}
+	v, err := a.verifyFeed(ctx, body)
+	if err != nil {
+		return err
+	}
+	a.noteClaims(v.claims)
+	return nil
+}
+
+func (a *Agent) approvedAmong(op *Operation, objs []ObjectDetail, tree string, t target) string {
+	began, err := time.Parse(time.RFC3339, op.StartedAt)
+	if err != nil {
+		return ""
+	}
+	ended, err := time.Parse(time.RFC3339, op.FinishedAt)
+	if err != nil {
+		return ""
+	}
+	a.mu.Lock()
+	var fit []*token.Claims
+	for _, s := range a.seen {
+		if !s.last.Before(began) && covers(s.c, objs, tree, t) && !decidedAfter(s.c, ended) {
+			fit = append(fit, s.c)
+		}
+	}
+	a.mu.Unlock()
+	if len(fit) == 0 {
+		return ""
+	}
+	// Two changes can have the same tree (two pull requests). The commit that was synced tells them apart, or else the later decision.
+	var synced []*token.Claims
+	for _, c := range fit {
+		if c.Subjects.Commit != "" && slices.Contains(op.Revisions, c.Subjects.Commit) {
+			synced = append(synced, c)
+		}
+	}
+	if len(synced) > 0 {
+		fit = synced
+	}
+	newestFirst(fit)
+	if len(fit) > 1 {
+		ids := make([]string, len(fit))
+		for i, c := range fit {
+			ids[i] = c.Subject
+		}
+		a.log.Info("more than one approved change has these objects: the outcome names the one decided last", "app", t.app,
+			"environment", t.env, "changes", ids)
+	}
+	a.log.Info("the outcome's change id is from the signed clearance: the applied objects carry none", "app", t.app,
+		"environment", t.env, "change", fit[0].Subject)
+	return fit[0].Subject
+}
+
+// decidedAfter says whether c was decided after the second in which the operation ended: then it is not what let the objects through. A
+// time that cannot be read counts as after.
+func decidedAfter(c *token.Claims, ended time.Time) bool {
+	at, err := time.Parse(time.RFC3339, c.Clearance.DecidedAt)
+	return err != nil || at.Truncate(time.Second).After(ended)
+}
+
+// covers says whether clearance c is for t and tree and lists every object of objs that carries the gate's stamps, at its hash. The tree
+// stamp alone is text that anybody who can write the object can set.
+func covers(c *token.Claims, objs []ObjectDetail, tree string, t target) bool {
+	if (target{c.Target.Cluster, c.Target.Env, c.Target.App}) != t || trimSHA(tree) == "" || trimSHA(c.Subjects.TreeRoot) != trimSHA(tree) {
+		return false
+	}
+	type key struct{ group, kind, namespace, name string }
+	listed := map[key]string{}
+	for _, o := range c.Objects {
+		listed[key{groupOf(o.APIVersion), o.Kind, o.Namespace, o.Name}] = o.Rendered
+	}
+	some := false
+	for _, o := range objs {
+		hash := o.Annotations[AnnRendered]
+		if hash == "" && o.Annotations[AnnTree] == "" {
+			continue // not the plugin's: stampOf passes over it too
+		}
+		if hash == "" || listed[key{groupOf(o.APIVersion), o.Kind, o.Namespace, o.Name}] != hash {
+			return false
+		}
+		some = true
+	}
+	return some
+}
+
+// groupOf is the API group of an apiVersion; the core group is "".
+func groupOf(apiVersion string) string {
+	group, _, ok := strings.Cut(apiVersion, "/")
+	if !ok {
+		return ""
+	}
+	return group
+}

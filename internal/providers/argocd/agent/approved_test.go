@@ -1,0 +1,470 @@
+package agent_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/packet"
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/pycompat"
+	"github.com/jfillman/clearance/internal/store/memory"
+	"github.com/jfillman/clearance/internal/token"
+)
+
+// Argo CD applies the render it kept from the hold: the tree and the hashes are on the objects, and no change id.
+
+// keptRender is the Application web's two objects as a held render of tree left them, and their hashes.
+func keptRender(t *testing.T, tree string) (objs []agent.ObjectDetail, web, cfg string) {
+	t.Helper()
+	d, dHash := stamped(t, "Deployment", "web", "app-a", "web", "", tree)
+	c, cHash := stamped(t, "ConfigMap", "cfg", "app-a", "web", "", tree)
+	delete(d.Annotations, agent.AnnGrant)
+	delete(c.Annotations, agent.AnnGrant)
+	return []agent.ObjectDetail{d, c}, dHash, cHash
+}
+
+// opFrom is a finished operation: it began at start and took ten seconds.
+func opFrom(phase string, start time.Time, revision string, res ...agent.SyncResource) *agent.Operation {
+	return &agent.Operation{Phase: phase, StartedAt: start.Format(time.RFC3339), FinishedAt: start.Add(10 * time.Second).Format(time.RFC3339),
+		Revisions: []string{revision}, Resources: res}
+}
+
+func TestTheOutcomeOfAKeptRenderNamesTheApprovedChange(t *testing.T) {
+	tree := hex("c")
+	aRevision := strings.Repeat("a", 40) // the commit of claim's changes
+	both := []agent.SyncResource{syncedWeb("Synced"), syncedCfg("Synced")}
+	for name, tc := range map[string]struct {
+		phase  string // Succeeded when empty
+		res    []agent.SyncResource
+		claims func(c token.Claims) []token.Claims // c fits; what the feed lists
+		objs   func(o []agent.ObjectDetail) []agent.ObjectDetail
+		rev    string
+		want   string // "" is no change id
+		mixed  bool
+	}{
+		"one clearance fits": {want: ch1},
+		"none is listed":     {claims: func(token.Claims) []token.Claims { return nil }},
+		"another app":        {claims: func(c token.Claims) []token.Claims { c.Target.App = "api"; return []token.Claims{c} }},
+		"another environment": {claims: func(c token.Claims) []token.Claims {
+			c.Target.Env = "staging"
+			return []token.Claims{c}
+		}},
+		"another tree": {claims: func(c token.Claims) []token.Claims {
+			c.Subjects.TreeRoot = hex("d")
+			return []token.Claims{c}
+		}},
+		"one object at another hash": {claims: func(c token.Claims) []token.Claims {
+			c.Objects[1].Rendered = hex("e")
+			return []token.Claims{c}
+		}},
+		"one object is not listed": {claims: func(c token.Claims) []token.Claims { c.Objects = c.Objects[:1]; return []token.Claims{c} }},
+		"decided after the operation ended": {claims: func(c token.Claims) []token.Claims {
+			c.Clearance.DecidedAt = t0.Add(time.Minute).Format(time.RFC3339)
+			return []token.Claims{c}
+		}},
+		"an object without the gate's stamps does not count": {want: ch1, objs: func(o []agent.ObjectDetail) []agent.ObjectDetail {
+			return append(o, agent.ObjectDetail{Object: agent.Object{APIVersion: "v1", Kind: "ConfigMap", Namespace: "app-a", Name: "plain",
+				Annotations: map[string]string{agent.AnnTracking: "web:/ConfigMap:app-a/plain"}}})
+		}},
+		"an object with the tree and no hash": {objs: func(o []agent.ObjectDetail) []agent.ObjectDetail {
+			delete(o[1].Annotations, agent.AnnRendered)
+			return o
+		}},
+		"two trees": {mixed: true, objs: func(o []agent.ObjectDetail) []agent.ObjectDetail {
+			o[1].Annotations[agent.AnnTree] = "sha256:" + hex("d")
+			return o
+		}},
+		"a stamp wins": {want: ch2, objs: func(o []agent.ObjectDetail) []agent.ObjectDetail {
+			o[0].Annotations[agent.AnnGrant] = ch2
+			return o
+		}},
+		"two fit, and one has the commit": {want: ch1, rev: aRevision, claims: func(c token.Claims) []token.Claims {
+			later := c
+			later.Subject, later.Nonce, later.Clearance.ID = ch2, "n-2", ch2
+			later.Subjects.Commit, later.Clearance.DecidedAt = strings.Repeat("b", 40), t0.Add(-time.Minute).Format(time.RFC3339)
+			return []token.Claims{c, later}
+		}},
+		"two fit, and neither has the commit": {want: ch2, claims: func(c token.Claims) []token.Claims {
+			later := c
+			later.Subject, later.Nonce, later.Clearance.ID = ch2, "n-2", ch2
+			later.Clearance.DecidedAt = t0.Add(-time.Minute).Format(time.RFC3339)
+			return []token.Claims{later, c}
+		}},
+		"a failed operation that wrote one of the two": {phase: "Failed", want: ch1,
+			res: []agent.SyncResource{syncedWeb("SyncFailed"), syncedCfg("Synced")}},
+		"a failed operation that wrote both":    {phase: "Failed", res: both, want: ch1},
+		"a failed operation that wrote nothing": {phase: "Failed", res: []agent.SyncResource{syncedWeb("SyncFailed")}},
+		"a failed operation with no clearance":  {phase: "Failed", res: both, claims: func(token.Claims) []token.Claims { return nil }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+			objs, dHash, cHash := keptRender(t, tree)
+			if tc.objs != nil {
+				objs = tc.objs(objs)
+			}
+			w.kube.objs["app-a"] = objs
+			c := claim(w.feeds, ch1, "app-a", t0.Add(-2*time.Minute), deploy("web", dHash), cmap("cfg", cHash))
+			w.feeds.claims = []token.Claims{c}
+			if tc.claims != nil {
+				w.feeds.claims = tc.claims(c)
+			}
+			w.feeds.publish()
+			phase := tc.phase
+			if phase == "" {
+				phase = "Succeeded"
+			}
+			rev := tc.rev
+			if rev == "" {
+				rev = "abc123"
+			}
+			w.clock.add(20 * time.Second)
+			// The agent has read the feed before, and it has not (a restart): the same answer.
+			for _, read := range []bool{false, true} {
+				if read {
+					if err := w.sync(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				req, err := w.a.OutcomeRecord(bg, webApp(opFrom(phase, t0, rev, tc.res...)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := req.Record
+				if got, _ := r.Change["id"].(string); got != tc.want {
+					t.Errorf("feed read before: %t: the outcome names %q, want %q", read, got, tc.want)
+				}
+				if (r.Outcome["mixed_stamps"] == true) != tc.mixed {
+					t.Errorf("mixed_stamps %v", r.Outcome["mixed_stamps"])
+				}
+				whole := phase == "Succeeded" && !tc.mixed
+				if (r.Outcome["digests"] != nil) != whole || (r.Subject != nil) != whole {
+					t.Errorf("digests %v, subject %v", r.Outcome["digests"], r.Subject)
+				}
+				if phase == "Failed" && (r.Change["tree"] != nil) != (tc.want != "") {
+					t.Errorf("a failed operation's tree %v with change %q", r.Change["tree"], tc.want)
+				}
+			}
+		})
+	}
+}
+
+// Under a product domain the stamps have other keys, and in step 2 both.
+func TestTheApprovedChangeIsFoundUnderEachPrefix(t *testing.T) {
+	for _, step := range []string{"1", "2", "3"} {
+		w := newWorld(t)
+		w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+		m := migration(t, step)
+		objs, dHash, cHash := keptRender(t, hex("c"))
+		for i := range objs {
+			old := objs[i].Annotations
+			ann := map[string]string{agent.AnnTracking: old[agent.AnnTracking]}
+			for _, n := range m.WriteNames() {
+				ann[n.Key("tree")], ann[n.Key("rendered")] = old[agent.AnnTree], old[agent.AnnRendered]
+			}
+			objs[i].Annotations = ann
+		}
+		w.kube.objs["app-a"] = objs
+		w.a = w.domainAgent(m, agent.GrantGroups{})
+		w.feeds.claims = []token.Claims{claim(w.feeds, ch1, "app-a", t0, deploy("web", dHash), cmap("cfg", cHash))}
+		w.feeds.publish()
+		req, err := w.a.OutcomeRecord(bg, webApp(opFrom("Succeeded", t0, "abc123")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if req.Record.Change["id"] != ch1 {
+			t.Errorf("step %s: the outcome names %v", step, req.Record.Change["id"])
+		}
+	}
+}
+
+// An outcome without an id waits for the feed: it is posted once, with the id when the feed can be read again within ten minutes of the
+// operation's end, and without it after that.
+func TestTheOutcomeWaitsForTheFeed(t *testing.T) {
+	for _, comesBack := range []bool{true, false} {
+		w := newWorld(t)
+		w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+		objs, dHash, cHash := keptRender(t, hex("c"))
+		w.kube.objs["app-a"] = objs
+		w.feeds.claims = []token.Claims{claim(w.feeds, ch1, "app-a", t0, deploy("web", dHash), cmap("cfg", cHash))}
+		w.feeds.publish()
+		w.feeds.down = true
+		app := webApp(opFrom("Succeeded", t0, "abc123"))
+		for _, after := range []time.Duration{11 * time.Second, 9 * time.Minute} {
+			w.clock.t = t0.Add(after)
+			if err := w.a.HandleApplication(bg, app); err == nil || len(w.core.of("deploy.outcome")) != 0 {
+				t.Fatalf("%s after the start, with no feed: err %v, %d outcomes; want an error and none", after, err, len(w.core.of("deploy.outcome")))
+			}
+		}
+		want := any(nil)
+		if comesBack {
+			w.feeds.down, want = false, ch1
+			w.feeds.publish()
+		} else {
+			w.clock.t = t0.Add(11 * time.Minute)
+		}
+		for range 2 {
+			if err := w.a.HandleApplication(bg, app); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := w.core.of("deploy.outcome")
+		if len(got) != 1 || got[0].Record.Change["id"] != want {
+			t.Fatalf("the feed comes back %t: %d outcomes, %+v; want one with id %v", comesBack, len(got), got, want)
+		}
+		// Another replica has no memory of it and posts the same operation under the same id, which the core answers as a duplicate.
+		if !comesBack {
+			continue
+		}
+		w.kube.data = map[string]map[string]string{}
+		w.core.duplicate = true
+		if err := w.agent().HandleApplication(bg, app); err != nil || len(w.core.of("deploy.outcome")) != 1 || w.core.posts != 2 {
+			t.Errorf("a second replica: %v, %d outcomes, %d posts", err, len(w.core.of("deploy.outcome")), w.core.posts)
+		}
+	}
+}
+
+// A change that a later feed no longer lists was approved when its tree was applied, so the outcome names it. One that was gone before
+// the operation began is not named.
+func TestAChangeThatLeftTheFeedDuringTheOperation(t *testing.T) {
+	for _, began := range []time.Duration{0, time.Minute} {
+		w := newWorld(t)
+		w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+		objs, dHash, cHash := keptRender(t, hex("c"))
+		w.kube.objs["app-a"] = objs
+		w.feeds.claims = []token.Claims{claim(w.feeds, ch1, "app-a", t0, deploy("web", dHash), cmap("cfg", cHash))}
+		w.feeds.publish()
+		w.clock.add(5 * time.Second)
+		if err := w.sync(); err != nil {
+			t.Fatal(err)
+		}
+		w.feeds.claims = nil
+		w.feeds.publish()
+		w.clock.add(2 * time.Minute)
+		if err := w.sync(); err != nil {
+			t.Fatal(err)
+		}
+		req, err := w.a.OutcomeRecord(bg, webApp(opFrom("Succeeded", t0.Add(began), "abc123")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := began == 0; (req.Record.Change["id"] == ch1) != want {
+			t.Errorf("an operation from %s after the approval: the outcome names %v", began, req.Record.Change["id"])
+		}
+	}
+}
+
+type groups map[string][]string
+
+func (g groups) Groups(_ context.Context, person string) []string { return g[person] }
+
+// realCore is a core whose signed feed the agent reads and whose record it writes, with one Application on a merged grant.
+type realCore struct {
+	*optWorld
+	st   *memory.Store
+	svc  *gate.Service
+	hash string
+}
+
+func newRealCore(t *testing.T) *realCore {
+	t.Helper()
+	w := newOptWorld(t)
+	w.kube.strict, w.kube.live = false, nil // the feed is the core's, not the fake's claims
+	w.addApp("web-prod", "app-a", protect())
+	w.mustReconcile()
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	live, hash := stamped(t, "Deployment", "web", "app-a", "web-prod", "", hex("c"))
+	delete(live.Annotations, agent.AnnGrant)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{live}
+	st := memory.New()
+	svc := gate.NewService(gate.Config{Verifiers: []string{"ci"}, Protected: []string{"hangar-none/*"}}, st, w.clock.now)
+	svc.Tokens = &gate.Tokens{Signer: w.feeds.signer, Issuer: "clearance", TTL: 15 * time.Minute}
+	svc.Directory = groups{"user:erin": {"group:default/team"}}
+	return &realCore{w, st, svc, hash}
+}
+
+// held registers pull request pr with the one tree of these tests, which waits for a person.
+func (r *realCore) held(pr int, head string) string {
+	r.t.Helper()
+	raw, _ := json.Marshal(map[string]any{"app": "web", "env": "prod", "cluster": "hangar-prod", "repo": "acme/gitops", "pr": pr,
+		"head": strings.Repeat(head, 40), "base": strings.Repeat("0", 40), "proposer": "user:dana", "proposerKind": "person", "owner": "group:default/team",
+		"protected": true, "treeDigest": hex("c"), "paths": []string{"x.yaml"}, "linesChanged": 1,
+		"objects": []any{map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "namespace": "app-a", "name": "web", "op": "added",
+			"fields": []string{}, "images": []string{}, "digest": r.hash}},
+		"checks": map[string]any{"ci": "pass", "provenance": "not-agent", "render": "ok", "admission": "pass"}})
+	body, err := pycompat.Decode(strings.NewReader(string(raw)))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	c, err := r.svc.Register(bg, authn.Principal{ID: "ci", Kind: "workload"}, body)
+	if err != nil || c.State != gate.StateHolding {
+		r.t.Fatalf("want a held change: %+v %v", c, err)
+	}
+	return c.ID
+}
+
+func (r *realCore) approve(id string) {
+	r.t.Helper()
+	if _, err := r.svc.Clear(bg, authn.Principal{ID: "user:erin", Kind: authn.KindPerson}, id, ""); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// pass is one round of the core's upkeep and of the agent's grant loop.
+func (r *realCore) pass() {
+	r.t.Helper()
+	if _, _, err := r.svc.Refresh(bg); err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.svc.RefreshFeeds(bg); err != nil {
+		r.t.Fatal(err)
+	}
+	row, err := r.st.Feed(bg, "hangar-prod")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.feeds.raw, _ = json.Marshal(map[string]any{"cluster": "hangar-prod", "seq": row.Seq, "feed": row.Envelope, "tokens": row.Tokens})
+	if err := r.sync(); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// granted fails the test when the running object has no active, valid grant.
+func (r *realCore) granted(when string) {
+	r.t.Helper()
+	if g, _ := r.merged("app-a"); !r.kube.hasActiveValid("app-a") || g.Spec.Objects["apps/Deployment/web"].Rendered != r.hash {
+		r.t.Errorf("%s: no active grant lists the running object: %+v", when, g)
+	}
+}
+
+// synced is a sync of the Application that ends now: the agent's outcome goes into the record. It returns the change that it names.
+func (r *realCore) synced() string {
+	r.t.Helper()
+	app := r.app("web-prod")
+	app.UID, app.SyncState, app.Health = "uid-app", "Synced", "Healthy"
+	r.clock.add(10 * time.Second)
+	app.Op = opFrom("Succeeded", r.clock.now().Add(-10*time.Second), "abc123")
+	req, err := r.a.OutcomeRecord(bg, app)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	raw, _ := json.Marshal(req.Record)
+	ev := map[string]any{}
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		r.t.Fatal(err)
+	}
+	for k, v := range map[string]any{"ts": r.clock.now().Format(time.RFC3339), "tool": "deploy.outcome", "boundary": "deployment", "principal": "p"} {
+		ev[k] = v
+	}
+	rec, err := r.svc.RecordOutcome(bg, ev, evidence.Writer{Provider: evidence.Provider{Name: "argocd-agent", Version: "1"}})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if rec["unattached"] != nil {
+		r.t.Errorf("not attached: %v", rec["unattached"])
+	}
+	id, _ := req.Record.Change["id"].(string)
+	return id
+}
+
+func (r *realCore) runs() string {
+	r.t.Helper()
+	row, err := r.st.LastApplied(bg, "hangar-prod", "prod", "web")
+	if err != nil {
+		return err.Error()
+	}
+	return row.ChangeID
+}
+
+// From the approval to the packet, and past the horizon: a change whose kept render was applied is the version that runs, so it keeps its
+// grant for as long as it runs.
+func TestAnApprovedChangeFromAKeptRenderKeepsItsGrantWhileItRuns(t *testing.T) {
+	r := newRealCore(t)
+	id := r.held(7, "a")
+	r.clock.add(time.Minute)
+	r.approve(id)
+	r.pass()
+	r.granted("at the approval")
+	if got := r.synced(); got != id {
+		t.Errorf("the outcome names %q, want %s", got, id)
+	}
+	row, err := r.st.Change(bg, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c gate.Change
+	if err := json.Unmarshal(row.Record, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Outcome == nil || !c.Outcome.Applied || !c.Outcome.Matched {
+		t.Errorf("the change's outcome: %+v", c.Outcome)
+	}
+	if got := r.runs(); got != id {
+		t.Errorf("the core says that %s runs", got)
+	}
+	now := r.clock.now()
+	res, err := packet.Build(bg, r.st, packet.Params{From: t0.Add(-time.Hour), To: now.Add(time.Hour), Now: now.Add(time.Hour), Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := slices.IndexFunc(res.Packet.Changes, func(p packet.Change) bool { return p.ID == id }); n < 0 || res.Packet.Changes[n].State != "applied" {
+		t.Errorf("the packet's changes: %+v", res.Packet.Changes)
+	}
+	r.clock.add(8 * 24 * time.Hour)
+	r.pass()
+	r.granted("8 days on")
+}
+
+// Two pull requests with one tree, approved in the opposite order to their registration. The outcome names the one that was decided last; the
+// core answers the next render with the one that was registered last. The running version has its grant all the way through, whether that
+// render is synced or not.
+func TestTheRunningVersionKeepsItsGrantWhenTheNextRenderNamesTheOtherChange(t *testing.T) {
+	for _, renders := range []bool{true, false} {
+		t.Run(fmt.Sprintf("the next render is synced %t", renders), func(t *testing.T) {
+			r := newRealCore(t)
+			first := r.held(7, "a")
+			r.clock.add(time.Minute)
+			second := r.held(8, "b")
+			if first == second {
+				t.Fatal("one change")
+			}
+			for _, id := range []string{second, first} {
+				r.clock.add(time.Minute)
+				r.approve(id)
+				r.pass()
+				r.granted("after an approval")
+			}
+			if got := r.synced(); got != first {
+				t.Fatalf("the outcome names %q, want the one decided last, %s (the other is %s)", got, first, second)
+			}
+			r.pass()
+			r.granted("after the first sync")
+			want := first
+			if renders {
+				r.kube.objs["app-a"][0].Annotations[agent.AnnGrant] = second // the next render's stamp
+				if got := r.synced(); got != second {
+					t.Fatalf("the second outcome names %q", got)
+				}
+				want = second
+				r.pass()
+				r.granted("after the second sync")
+			}
+			if got := r.runs(); got != want {
+				t.Errorf("the core says that %s runs, want %s", got, want)
+			}
+			for day := range 8 {
+				r.clock.add(24 * time.Hour)
+				r.pass()
+				r.granted(fmt.Sprintf("day %d", day+1))
+			}
+		})
+	}
+}

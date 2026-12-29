@@ -175,9 +175,10 @@ type Agent struct {
 	now   func() time.Time
 	log   *slog.Logger
 
-	mu   sync.Mutex // the state, and the keys
+	mu   sync.Mutex // the state, the keys and seen
 	st   State
 	keys keyCache
+	seen map[string]seenClaim // the clearances of the feeds verified in the last day, by change id (approved.go)
 
 	feedStats feedStats // metrics.go
 

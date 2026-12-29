@@ -219,7 +219,9 @@ type stamps struct {
 // stampsOf reads the stamps of the live objects objs after op. When op did not succeed, the live objects can still carry the
 // change before it, which this operation did not touch. So only what it wrote counts then, and only when that names exactly one
 // change: without a change id there is no tree and no release either.
-func (a *Agent) stampsOf(op *Operation, objs []ObjectDetail) stamps {
+//
+// Objects that agree on a tree and carry no change id are those of a held render: approvedChange then says which change of t it was.
+func (a *Agent) stampsOf(ctx context.Context, op *Operation, objs []ObjectDetail, t target) (stamps, error) {
 	failed := op.Phase != "Succeeded"
 	if failed {
 		objs = writtenBy(op, objs, a.cfg.Wait)
@@ -227,10 +229,16 @@ func (a *Agent) stampsOf(op *Operation, objs []ObjectDetail) stamps {
 	tree, mixedTree := stampOf(objs, AnnTree)
 	change, mixedChange := stampOf(objs, AnnGrant)
 	rel, mixedRel := releaseOf(objs, a.cfg.ReleaseAnnotation)
-	if failed && change == "" {
-		return stamps{mixed: mixedChange}
+	if change == "" && !mixedChange && tree != "" {
+		var err error
+		if change, err = a.approvedChange(ctx, op, objs, tree, t); err != nil {
+			return stamps{}, err
+		}
 	}
-	return stamps{tree: tree, change: change, release: rel, mixed: mixedTree || mixedChange || mixedRel}
+	if failed && change == "" {
+		return stamps{mixed: mixedChange}, nil
+	}
+	return stamps{tree: tree, change: change, release: rel, mixed: mixedTree || mixedChange || mixedRel}, nil
 }
 
 func trimSHA(s string) string { return strings.TrimPrefix(s, "sha256:") }
@@ -250,7 +258,11 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 		return nil, err
 	}
 	op := app.Op
-	st := a.stampsOf(op, objs)
+	to := target{cluster: a.cfg.Cluster, env: a.attributedEnv(ctx, app), app: a.attributedApp(app)}
+	st, err := a.stampsOf(ctx, op, objs, to)
+	if err != nil {
+		return nil, err
+	}
 	rev := firstRevision(op.Revisions)
 	if rev == "" {
 		rev = firstRevision(app.Revisions)
@@ -287,10 +299,10 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name,
 		"name": SourceName, "event_id": EventID(OperationKey(app))}
 	req := &client.RecordRequest{Kind: "deploy.outcome", Record: client.ProviderEvent{
-		App:    client.String(a.attributedApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
+		App:    client.String(to.app), // the app a change is registered under, not the Application's <app>-<env> name
 		Target: client.String(fmt.Sprintf("%s/%s@%s", app.DestNS, app.Name, rev)),
 		Result: client.String(result),
-		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": a.attributedEnv(ctx, app),
+		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": to.env,
 			"application": app.Name, "namespace": app.DestNS},
 		Outcome: out, Source: src}}
 	if len(change_) > 0 {
