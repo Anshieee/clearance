@@ -187,6 +187,52 @@ func releaseOf(objs []ObjectDetail, chartAnn string) (id string, mixed bool) {
 	return id, false
 }
 
+// writtenBy are the objs of the app that op wrote: Argo CD's result lists them as Synced. An object it refused or never reached is
+// not one, and neither is the gate's own wait Job: it runs before anything of the change is applied.
+func writtenBy(op *Operation, objs []ObjectDetail, wait WaitPin) []ObjectDetail {
+	type key struct{ group, kind, namespace, name string }
+	wrote := map[key]bool{}
+	for _, r := range op.Resources {
+		if r.Status == "Synced" {
+			wrote[key{r.Group, r.Kind, r.Namespace, r.Name}] = true
+		}
+	}
+	var out []ObjectDetail
+	for _, o := range objs {
+		group, _, ok := strings.Cut(o.APIVersion, "/")
+		if !ok {
+			group = "" // the core group: the version alone
+		}
+		if wrote[key{group, o.Kind, o.Namespace, o.Name}] && !isWaitJob(o, wait) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// stamps are what the objects of one operation say was applied. mixed: they carry different trees, grants or releases.
+type stamps struct {
+	tree, change, release string
+	mixed                 bool
+}
+
+// stampsOf reads the stamps of the live objects objs after op. When op did not succeed, the live objects can still carry the
+// change before it, which this operation did not touch. So only what it wrote counts then, and only when that names exactly one
+// change: without a change id there is no tree and no release either.
+func (a *Agent) stampsOf(op *Operation, objs []ObjectDetail) stamps {
+	failed := op.Phase != "Succeeded"
+	if failed {
+		objs = writtenBy(op, objs, a.cfg.Wait)
+	}
+	tree, mixedTree := stampOf(objs, AnnTree)
+	change, mixedChange := stampOf(objs, AnnGrant)
+	rel, mixedRel := releaseOf(objs, a.cfg.ReleaseAnnotation)
+	if failed && change == "" {
+		return stamps{mixed: mixedChange}
+	}
+	return stamps{tree: tree, change: change, release: rel, mixed: mixedTree || mixedChange || mixedRel}
+}
+
 func trimSHA(s string) string { return strings.TrimPrefix(s, "sha256:") }
 
 func firstRevision(r []string) string {
@@ -196,7 +242,7 @@ func firstRevision(r []string) string {
 	return r[0]
 }
 
-// OutcomeRecord is the deploy.outcome for a finished operation, with what the live objects' stamps say was applied.
+// OutcomeRecord is the deploy.outcome for a finished operation, with what the live objects' stamps say was applied (stampsOf).
 // It is exported for the tests.
 func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.RecordRequest, error) {
 	objs, err := a.tracked(ctx, app)
@@ -204,8 +250,7 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 		return nil, err
 	}
 	op := app.Op
-	tree, mixed := stampOf(objs, AnnTree)
-	change, mixedChange := stampOf(objs, AnnGrant)
+	st := a.stampsOf(op, objs)
 	rev := firstRevision(op.Revisions)
 	if rev == "" {
 		rev = firstRevision(app.Revisions)
@@ -221,26 +266,23 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	if op.Message != "" {
 		out["message"] = truncate(op.Message, 1000)
 	}
-	if tree != "" {
-		out["digests"] = map[string]any{"sha256": trimSHA(tree)}
+	whole := applied && st.tree != "" // a failed operation can have written a part of a tree, which is not the tree
+	if whole {
+		out["digests"] = map[string]any{"sha256": trimSHA(st.tree)}
 	}
-	if mixed || mixedChange {
-		out["mixed_stamps"] = true // the tracked objects carry different trees or grants: not one clearance
+	if st.mixed {
+		out["mixed_stamps"] = true // the objects carry different trees, grants or releases: not one clearance
 	}
 	change_ := map[string]any{}
-	if change != "" {
-		change_["id"] = change
+	if st.change != "" {
+		change_["id"] = st.change
 	}
-	if tree != "" {
-		change_["tree"] = "sha256:" + trimSHA(tree)
-	}
-	rel, mixedRel := releaseOf(objs, a.cfg.ReleaseAnnotation)
-	if mixedRel {
-		out["mixed_stamps"] = true
+	if st.tree != "" {
+		change_["tree"] = "sha256:" + trimSHA(st.tree)
 	}
 	var release map[string]any
-	if rel != "" {
-		release = map[string]any{"id": rel} // the record's own release {id}; the core also reads change.release.id (older agents)
+	if st.release != "" {
+		release = map[string]any{"id": st.release} // the record's own release {id}; the core also reads change.release.id (older agents)
 	}
 	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name,
 		"name": SourceName, "event_id": EventID(OperationKey(app))}
@@ -255,9 +297,9 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 		req.Record.Change = change_
 	}
 	req.Record.Release = release
-	if tree != "" {
+	if whole {
 		req.Record.Subject = map[string]any{"kind": "manifest-tree", "name": app.Name,
-			"digests": map[string]any{"sha256": trimSHA(tree)}}
+			"digests": map[string]any{"sha256": trimSHA(st.tree)}}
 	}
 	return req, nil
 }
