@@ -252,7 +252,7 @@ gate:
 admission:
   enabled: false
   # The CREATE-only clock (I-44, option 2'): refuse a CREATE after the active grant's expiresAt. Verify it live on a
-  # dry-run create under a grant with a past expiresAt before turning it on.
+  # create under a grant with a past expiresAt before turning it on (not a dry run: that is let through).
   createClock: false
 
 grantExpiry:
