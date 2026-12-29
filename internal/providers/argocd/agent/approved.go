@@ -22,8 +22,9 @@ const (
 	approvedWait = 10 * time.Minute
 )
 
-// approvedMax is how many clearances the agent remembers beyond the last feed's own. Those that left the feed first go first.
-var approvedMax = 5000
+// approvedMax is how many objects the clearances that left the feed may list in all, since their objects are what takes the memory. Those
+// that left first are dropped first. What the last feed lists does not count.
+var approvedMax = 20000
 
 // seenClaim is a clearance and when a verified feed last listed it.
 type seenClaim struct {
@@ -44,19 +45,25 @@ func (a *Agent) noteClaims(claims []*token.Claims) {
 		a.seen[c.Subject], listed[c.Subject] = seenClaim{c, now}, true
 	}
 	var gone []string // no longer in the feed
+	objects := 0      // theirs
 	for id, s := range a.seen {
 		switch {
 		case now.Sub(s.last) > approvedKeep:
 			delete(a.seen, id)
 		case !listed[id]:
 			gone = append(gone, id)
+			objects += len(s.c.Objects)
 		}
 	}
-	if len(gone) <= approvedMax {
+	if objects <= approvedMax {
 		return
 	}
 	slices.SortFunc(gone, func(x, y string) int { return a.seen[x].last.Compare(a.seen[y].last) })
-	for _, id := range gone[:len(gone)-approvedMax] {
+	for _, id := range gone {
+		if objects <= approvedMax {
+			return
+		}
+		objects -= len(a.seen[id].c.Objects)
 		delete(a.seen, id)
 	}
 }

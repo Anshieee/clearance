@@ -264,7 +264,8 @@ func TestAChangeThatLeftTheFeedDuringTheOperation(t *testing.T) {
 	}
 }
 
-// The clearances that left the feed are remembered up to a number, the last to leave first; those in the feed do not count towards it.
+// The clearances that left the feed are remembered up to a number of objects in all, and the first to leave is the first to go. Those in the
+// feed do not count.
 func TestTheRememberedClearancesHaveALimit(t *testing.T) {
 	old := agent.SetApprovedMax(2)
 	defer agent.SetApprovedMax(old)
@@ -281,6 +282,9 @@ func TestTheRememberedClearancesHaveALimit(t *testing.T) {
 		id := fmt.Sprintf("ch-%016d", i)
 		c := claim(w.feeds, id, "app-a", t0, cmap(o.Name, hash))
 		c.Nonce = fmt.Sprintf("n-%d", i)
+		if i == n-1 { // the last one to leave has the whole limit for itself
+			c = claim(w.feeds, id, "app-a", t0, cmap(o.Name, hash), cmap("more", hex("e")))
+		}
 		claims = append(claims, c)
 	}
 	objs := w.kube.objs["app-a"]
@@ -306,8 +310,9 @@ func TestTheRememberedClearancesHaveALimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := range n {
-			if want := i >= left-2; named(i) != want {
-				t.Errorf("%d have left the feed: clearance %d is remembered %t, want %t", left, i, !want, want)
+			want := i >= left-2 && (left < n || i == n-1)
+			if got := named(i); got != want {
+				t.Errorf("%d have left the feed: clearance %d is remembered %t, want %t", left, i, got, want)
 			}
 		}
 	}
