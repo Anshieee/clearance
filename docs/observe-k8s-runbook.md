@@ -198,7 +198,8 @@ kind takes the patch whose version fits the cluster and ignores the other withou
 the API server has the flags:
 
 ```bash
-docker exec <cluster>-control-plane grep audit-webhook /etc/kubernetes/manifests/kube-apiserver.yaml
+CLUSTER=kind # the name of your kind cluster ("kind" when you gave it none)
+docker exec "${CLUSTER}-control-plane" grep audit-webhook /etc/kubernetes/manifests/kube-apiserver.yaml
 ```
 
 For an existing cluster, do step 4 inside the control-plane node (`ssh` to it, or `docker exec -it <cluster>-control-plane
