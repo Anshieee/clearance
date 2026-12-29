@@ -147,7 +147,7 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 			return "", newErr(CodeFaultInternal, "the stamped manifests could not be written", err)
 		}
 		if req, rerr := registration(cfg, tree); rerr == nil && (cfg.ChartRepo == "" || r.ChartMerge == cfg.chartCommit) {
-			ent := renderEntry{Request: req, ID: e.ID, Tier: e.Tier, Outage: e.Outage, Tree: tree.Root, App: cfg.App, Env: cfg.Env, Cluster: cfg.Cluster, CachedAt: e.CachedAt, ExpiresAt: e.ExpiresAt, Stream: buf.Bytes()}
+			ent := renderEntry{Request: req, ID: e.ID, Tier: e.Tier, Outage: e.Outage, Tree: tree.Root, App: cfg.App, Env: cfg.Env, Cluster: cfg.Cluster, CachedAt: e.CachedAt, ExpiresAt: e.ExpiresAt, Stream: buf.Bytes(), Held: e.Held}
 			if rkey != "" {
 				ent.Key = rkey
 				d.Cache.PutRender(ent, started)
@@ -159,6 +159,9 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 			}
 		}
 		if _, err := out.Write(buf.Bytes()); err != nil {
+			return "", newErr(CodeFaultInternal, "the manifests could not be written to Argo CD", err)
+		}
+		if err := writeHeldJob(out, e.Held, cfg, e.ID, tree.Root, d.Now()); err != nil {
 			return "", newErr(CodeFaultInternal, "the manifests could not be written to Argo CD", err)
 		}
 		return Cleared, nil
