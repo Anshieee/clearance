@@ -219,7 +219,7 @@ public issuer `https://idp.example.com/oidc/prod` (`CLEARANCE_FOREIGN_*`, princi
 ### G-ARGO-2: the grant and the admission policy (Built)
 
 Status: **Built** (manifests in [`providers/argocd/crd/`](https://github.com/jfillman/clearance/tree/main/providers/argocd/crd/), tested against a real
-kube-apiserver); **not yet applied** anywhere. The agent chart renders them behind `admission.enabled` (below); an
+kube-apiserver), and applied on test clusters, in Deny on OpenShift Local (2026-12-23). The agent chart renders them behind `admission.enabled` (below); an
 installer that renders the policy itself is unchanged, and `providers/argocd/crd/admission.yaml` is generated from the
 chart template, so there is one source. Warn until `gate.enforce`.
 
