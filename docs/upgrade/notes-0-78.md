@@ -64,7 +64,8 @@ Check with the new release before you upgrade:
   ```
 
   Name every bundle you load, in the order your core loads them, because they are compiled together. For a bundle with
-  `sources`, give a local copy with `--source NAME=FILE`, or add `--without-sources`: the rules are checked all the same.
+  `sources`, give a local copy with `--source NAME=FILE`, or add `--without-sources`. That checks the rest and
+  prints `NOT CHECKED` for each source left out, rules in it included, so exit code 0 then speaks only for what was checked.
 - **Kind packs.** `clearance kinds lint <pack.json>...` compiles every rule and runs the pack's fixture tests.
   A kind's rule has no estimate at load. One that reaches its limit while it runs raises the change to tier 3, so the change
   is held for a person; it is never let through.
