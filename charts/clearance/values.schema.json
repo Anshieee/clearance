@@ -382,6 +382,14 @@
         "freshAuthDelegates": {
           "type": "string"
         },
+        "freshAuthTokenTime": {
+          "type": "string",
+          "enum": [
+            "",
+            "accept",
+            "refuse"
+          ]
+        },
         "delegatePersonAllowed": {
           "type": "array"
         },

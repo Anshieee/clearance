@@ -480,7 +480,7 @@ Before moving to enforce, over a window your owners agree (a week of normal chan
 **With a core before 0.78.0, stay in warn mode.** There, an application that is still running loses its grant seven days after its
 change was cleared, by default ([issue 691](https://github.com/jfillman/clearance/issues/691)). In enforce, its namespace can then refuse every
 write the policy covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
-After the upgrade, wait until the core has [given the lost grants back](upgrade/notes-by-release.md#running-version-keeps-its-clearance).
+After the upgrade, wait until the core has [given the lost grants back](upgrade/notes-0-78.md#running-version-keeps-its-clearance).
 
 **Read.** Before step 3, set `CLEARANCE_POD_IDS=platform` on the sidecar (see [the wait Job](#the-wait-job)); its live check is
 still owed. The order matters, because each step is the precondition of the next

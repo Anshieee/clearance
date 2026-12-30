@@ -170,6 +170,14 @@ func TestAStaleSignInIsExit4WithSignInAgain(t *testing.T) {
 			t.Errorf("a sign-in %s older than its token: %d %q", age, code, errs)
 		}
 	}
+	// the provider does not say when: no sign-in helps, so none is asked for
+	h, _, _ = writeHarness(t, 2, "holding", map[string]func(http.ResponseWriter, *http.Request, map[string]any){
+		"POST /v1/clearances/c-1/clear": answer(401, map[string]any{"error": "your identity provider does not say when you signed in",
+			"rule": "DG-AUTH-NOT-FRESH", "max_age": "15m0s", "sign_in_time": "not-sent", "hint": "Ask the operator"})})
+	tty(h, "")
+	if code, _, errs := h.run((*Env).ChangesClear, "c-1", "--yes"); code != ExitUnauthorized || strings.Contains(errs, "clearance login") || !strings.Contains(errs, "does not say when") || !strings.Contains(errs, "Ask the operator") {
+		t.Fatalf("%d %q", code, errs)
+	}
 	// a plain 401 keeps its own message
 	h, _, _ = writeHarness(t, 2, "holding", map[string]func(http.ResponseWriter, *http.Request, map[string]any){
 		"POST /v1/clearances/c-1/clear": answer(401, map[string]any{"error": "bad token"})})

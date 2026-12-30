@@ -90,7 +90,7 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
 **With a core before 0.78.0, stay in warn mode.** There, an application that is still running loses its grant seven days after its
 change was cleared, by default ([issue 691](https://github.com/jfillman/clearance/issues/691)). In enforce, its namespace can then refuse every
 write the policy covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
-After the upgrade, wait until the core has [given the lost grants back](../upgrade/notes-by-release.md#running-version-keeps-its-clearance).
+After the upgrade, wait until the core has [given the lost grants back](../upgrade/notes-0-78.md#running-version-keeps-its-clearance).
 
 **Rollout, and why the order matters.** `failurePolicy: Fail` refuses only an unreachable webhook, not an audit-mode allow, so a pod still in
 audit would let an expired grant through after the policy went to Deny. The order:
