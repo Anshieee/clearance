@@ -63,9 +63,11 @@ what such a token is worth where a limit applies. Without a limit it does nothin
 | `refuse` | the action is refused, `DG-AUTH-NOT-FRESH`, with `"sign_in_time": "not-sent"` and no `age` in the body. Signing in again does not help, and the CLI and the web UI do not ask for it |
 | unset | as `accept`, and the core logs a warning for each write that passed this way. A later release refuses it |
 
-> **`refuse` can close break-glass too.** With a provider that sends no `auth_time`, nobody can then clear a change that a limit applies
-> to, and with `gate.freshAuthTier3Breakglass` set **nobody can open or close break-glass**. Set `refuse` only after
-> [a real sign-in has shown `auth_time`](#sign-in-time-check). The way back is the setting: an operator sets `accept`, and the core restarts.
+> **`refuse` can close break-glass too.** With a provider that sends no `auth_time`, nobody can then clear a change with their own token
+> when a limit applies to it, and with `gate.freshAuthTier3Breakglass` set **nobody can open or close break-glass** that way. A window
+> that is open still ends at its time limit. A write through a delegate is not affected: it follows `CLEARANCE_FRESH_AUTH_DELEGATES`.
+> Set `refuse` only after [a real sign-in has shown `auth_time`](#sign-in-time-check). The way back is the setting: an operator sets
+> `accept`, and the core restarts.
 
 **Which providers send it.** Keycloak was tried. The others are from their own documents or source, not tried:
 

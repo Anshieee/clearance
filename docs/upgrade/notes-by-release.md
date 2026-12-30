@@ -91,8 +91,8 @@ If you see one of them, make the provider send `auth_time`, or set `accept`
 ([which providers send it](../core/tokens.md#sign-in-time-not-sent)).
 
 **Do not set `refuse` only because you see neither.** With `refuse` and a provider that sends no `auth_time`, nobody can clear a change
-that a limit applies to, and with `gate.freshAuthTier3Breakglass` set nobody can open or close break-glass: the emergency way is closed
-too. First [check with a real sign-in](../core/tokens.md#sign-in-time-check) that the record says `"sign_in_source": "auth_time"`.
+that a limit applies to with their own token, and with `gate.freshAuthTier3Breakglass` set nobody can open or close break-glass that way:
+the emergency way is closed too. First [check with a real sign-in](../core/tokens.md#sign-in-time-check) that the record says `"sign_in_source": "auth_time"`.
 
 **With `refuse`, upgrade the CLIs too.** An older one still says "sign in again" to a person whom a new sign-in does not help.
 

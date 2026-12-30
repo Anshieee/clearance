@@ -61,10 +61,12 @@ When the core refuses a write because the sign-in is too old, it answers **401**
 [core.md](core.md)). The server matches exactly that (status 401, top-level `rule`), passes the answer through unchanged
 and adds `X-Clearance-Reauth: /auth/login?reauth=1&max_age=<seconds>&return=<page>`. The UI navigates there; the server
 then asks the IdP with `prompt=login&max_age=<n>`, checks the returned token's `auth_time` is within `max_age` (an IdP that
-ignores the request does not satisfy it; a token without `auth_time` is judged by its `iat`, unless
-`CLEARANCE_FRESH_AUTH_TOKEN_TIME` is `refuse`), replaces the session under a new id, and returns the person to the page. The
+ignores the request and sends the old `auth_time` does not satisfy it), replaces the session under a new id, and returns the person to the page. The
 refused write is not replayed: the person repeats it. The web tier never decides what needs freshness; the core does. Any
 other 401 (a bad token) carries no such header, and the page treats it as "sign in".
+
+A token without `auth_time` is judged by its `iat`, unless `CLEARANCE_FRESH_AUTH_TOKEN_TIME` is `refuse`. The `iat` says when the token
+was made, not that the person signed in: an IdP that ignores the request and makes a new token passes.
 
 When the body also says `"sign_in_time": "not-sent"`, the identity provider does not say when a person signed in and a new sign-in
 does not help ([core](core/tokens.md#sign-in-time-not-sent)). The core answers 401 there too, but the web server answers the page
