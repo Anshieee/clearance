@@ -90,7 +90,7 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
 **With a core before 0.78.0, stay in warn mode.** There, an application that is still running loses its grant seven days after its
 change was cleared, by default ([issue 691](https://github.com/jfillman/clearance/issues/691)). In enforce, its namespace can then refuse every
 write the policy covers, Argo CD's self-heal and the pod that replaces a lost one included, until its next change is cleared.
-After the upgrade, wait until the core has [given the lost grants back](../upgrade/notes-by-release.md#running-version-keeps-its-clearance).
+After the upgrade, wait until the core has [given the lost grants back](../upgrade/notes-0-78.md#running-version-keeps-its-clearance).
 
 **Rollout, and why the order matters.** `failurePolicy: Fail` refuses only an unreachable webhook, not an audit-mode allow, so a pod still in
 audit would let an expired grant through after the policy went to Deny. The order:
@@ -128,7 +128,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `waitJob.statusURL` | empty | The base URL `clearance-wait` reads `/readyz` from: the core's `<core name>-status` Service, `http://<core name>-status.<namespace>.svc:<port>` when the wait runs in the core's cluster. When set, the wait Job may carry `CLEARANCE_STATUS_URL` with exactly this value, in the policy's exemption, the agent's exception scan and the webhook (`--wait-status-url`); a Job with any other status URL is refused. Set the plugin's `CLEARANCE_STATUS_URL` to the same value. Empty: no pin; the policy and the Job are as before |
 | `ha.enabled` | `false` | Two agent replicas behind a leader Lease, a PDB, a spread |
 | `statusHeartbeat` | empty | Refresh `status.checkedAt` this often (e.g. `5m`); with alerts, one unit, positive and below `alerts.checkedAtStaleAfter` |
-| `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat` |
+| `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat`. With `metricsListen` and `optIn.enabled` also `ClearanceApplicationNotAdopted` and a PodMonitor for the agent ([the adoption form](annotation-opt-in.md#a-new-application-held-from-its-first-version)); remove your own monitor for the agent first |
 | `metricsListen` | `""` | `host:port` for [the agent's metrics](trust-model.md#the-agents-metrics). Empty: off |
 
 **Further Argo CD controllers (CF-46).** An unlisted Argo CD controller is neither gated nor limited. What listing one does:
