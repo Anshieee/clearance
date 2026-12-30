@@ -300,6 +300,8 @@ webhooks:
           has(request.userInfo) && has(request.userInfo.username) &&
           request.userInfo.username {{ include "agent.userTest" (dict "first" (include "agent.ge.argocdUser" .) "more" $gatedToo) }} &&
           (!has(request.subResource) || request.subResource == '')
+      - name: not-a-dry-run # as in the policy clearance-protected-writes
+        expression: "!has(request.dryRun) || request.dryRun != true"
       - name: not-clearancegrants
         expression: >-
           !(has(request.resource) && has(request.resource.group) && {{ with include "agent.domain" . }}request.resource.group in [{{ (include "agent.legacyGroup" $) | squote }}, {{ . | squote }}]{{ else }}request.resource.group == {{ (include "agent.legacyGroup" .) | squote }}{{ end }} &&
@@ -338,10 +340,28 @@ spec:
   egress:
     - to: [{namespaceSelector: {}}]
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+    {{- if .Values.networkPolicy.apiServerCIDRs }}
     - to:
         {{- range .Values.networkPolicy.apiServerCIDRs }}
         - ipBlock: {cidr: {{ . }}}
         {{- end }}
       ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    {{- end }}
+{{- if (.Values.networkPolicy.kubeAPIServer).ciliumEntity }}
+---
+# Cilium: the API server is the kube-apiserver entity, which a NetworkPolicy ipBlock does not match
+# (networkPolicy.kubeAPIServer.ciliumEntity). Cilium allows what this policy or the NetworkPolicy allows.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ $name }}-kube-apiserver
+  labels: {{- include "agent.ge.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: {{- include "agent.ge.selector" . | nindent 6 }}
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "443", protocol: TCP}, {port: "6443", protocol: TCP}]}]
+{{- end }}
 {{- end }}
 {{- end }}

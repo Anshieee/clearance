@@ -1004,6 +1004,20 @@ team/prod-service cannot collide. At most 63 characters.
 {{- printf "%s-%s-%s" (printf "%s-%s" .Release.Namespace (include "clearance.fullname" .) | trunc 40 | trimSuffix "-") $h "deny-tokens" -}}
 {{- end -}}
 
+{{/* A whole number from min to max, given as a number or as text, rendered as written. Sprig's int and int64 read "0100" as octal
+and give 0 for "08" and for a text too long to hold, so text is checked before it is read. Called with a dict of v, name (its
+path, for messages), min and max. */}}
+{{- define "clearance.count" -}}
+{{- $v := .v -}}
+{{- if not (kindIs "string" $v) }}{{ $v = int64 $v | toString }}{{ end -}}
+{{- $range := printf "a whole number from %d to %d" (int64 .min) (int64 .max) -}}
+{{- if not (regexMatch "^-?[0-9]+$" $v) }}{{ fail (printf "%s %q is not a whole number: write %s" .name $v $range) }}{{ end -}}
+{{- if regexMatch "^0[0-9]" $v }}{{ fail (printf "%s %q starts with a zero: write %s (%s)" .name $v (regexReplaceAll "^0+" $v "" | default "0") $range) }}{{ end -}}
+{{- if or (hasPrefix "-" $v) (gt (len $v) (len (toString (int64 .max)))) }}{{ fail (printf "%s %q is out of range: write %s" .name $v $range) }}{{ end -}}
+{{- if or (lt (atoi $v) (int .min)) (gt (atoi $v) (int .max)) }}{{ fail (printf "%s %q is out of range: write %s" .name $v $range) }}{{ end -}}
+{{- $v -}}
+{{- end -}}
+
 {{/*
 clearance.wholeNumber renders a size from values as a whole number. Helm reads a number in a values file as a float, so
 1048576 would otherwise render as 1.048576e+06; a fractional value is refused, not truncated. Call with (list "key" value).

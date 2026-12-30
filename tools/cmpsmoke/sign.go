@@ -24,17 +24,21 @@ import (
 //   - -other-tree APPS: the pinned key signs it, for another tree.
 //
 // A change of a -hold app is held until POST /release/{app}, and then read back cleared (the wait Job's reads). It is never answered
-// as cleared before that. An app can be in -hold and in one of the lists above.
+// as cleared before that, but POST /clear-renders/{app} opens the gap that a real clear has: a render (POST /v1/clearances) is
+// answered as cleared, while the wait Job still reads the change as held, until the release. POST /deny/{app} denies the held change, for
+// both. POST /hold/{app} forgets the change, so the app's next one is held again. An app can be in -hold and in one of the lists above.
 type signing struct {
 	pinned, other                          *token.KeySigner
 	unsigned, otherKey, otherTree, holding map[string]bool
 
-	mu   sync.Mutex
-	held map[string]map[string]any // change id -> the answer
+	mu           sync.Mutex
+	held         map[string]map[string]any // change id -> the answer
+	clearRenders map[string]time.Time      // apps whose renders are answered as cleared before the release, and since when
 }
 
 func newSigning(unsigned, otherKey, otherTree, holding string) (*signing, error) {
-	s := &signing{unsigned: set(unsigned), otherKey: set(otherKey), otherTree: set(otherTree), holding: set(holding), held: map[string]map[string]any{}}
+	s := &signing{unsigned: set(unsigned), otherKey: set(otherKey), otherTree: set(otherTree), holding: set(holding), held: map[string]map[string]any{},
+		clearRenders: map[string]time.Time{}}
 	for _, k := range []**token.KeySigner{&s.pinned, &s.other} {
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
@@ -56,10 +60,26 @@ func (s *signing) answer(ctx context.Context, ch map[string]any) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		ch["id"] = heldID(app)
-		if was := s.held[heldID(app)]; was != nil && was["state"] == "cleared" {
+		was := s.held[heldID(app)]
+		if was != nil {
+			ch["created_at"] = was["created_at"]
+		}
+		if was != nil && was["state"] == "denied" {
+			ch["state"], ch["deny_reason"] = "denied", was["deny_reason"]
+			return nil
+		}
+		if was != nil && (was["state"] == "cleared" || !s.clearRenders[app].IsZero()) {
+			// As the core says it: cleared by people, at a time after the change was registered.
+			ch["cleared_by"], ch["decided_at"] = "people", was["decided_at"]
+			if at := s.clearRenders[app]; !at.IsZero() {
+				ch["decided_at"] = at.Format(time.RFC3339Nano)
+			}
 			return s.sign(ctx, ch)
 		}
 		ch["state"], ch["tier"] = "holding", 2
+		if was == nil {
+			ch["created_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+		}
 		s.held[heldID(app)] = ch
 		return nil
 	}
@@ -117,12 +137,53 @@ func (s *signing) release(ctx context.Context, app string) error {
 	for k, v := range was {
 		ch[k] = v
 	}
-	ch["state"], ch["cleared_by"] = "cleared", "person:double"
+	ch["state"], ch["cleared_by"] = "cleared", "people"
+	ch["decided_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+	if at := s.clearRenders[app]; !at.IsZero() {
+		ch["decided_at"] = at.Format(time.RFC3339Nano)
+	}
 	if err := s.sign(ctx, ch); err != nil {
 		return err
 	}
 	s.held[heldID(app)] = ch
 	return nil
+}
+
+// deny denies the app's held change.
+func (s *signing) deny(app string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.held[heldID(app)]
+	if was == nil {
+		return fmt.Errorf("no held change of app %q", app)
+	}
+	ch := map[string]any{}
+	for k, v := range was {
+		ch[k] = v
+	}
+	ch["state"], ch["deny_reason"] = "denied", "denied by the test double"
+	ch["decided_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+	s.held[heldID(app)] = ch
+	return nil
+}
+
+// openGap answers the app's renders as cleared from now on, while its wait Job still reads the change as held.
+func (s *signing) openGap(app string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held[heldID(app)] == nil {
+		return fmt.Errorf("no held change of app %q", app)
+	}
+	s.clearRenders[app] = time.Now().UTC()
+	return nil
+}
+
+// hold forgets the app's change: the next one is held.
+func (s *signing) hold(app string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.held, heldID(app))
+	delete(s.clearRenders, app)
 }
 
 func (s *signing) routes(mux *http.ServeMux, authorized func(*http.Request) bool) {
@@ -149,6 +210,24 @@ func (s *signing) routes(mux *http.ServeMux, authorized func(*http.Request) bool
 			return
 		}
 		fmt.Fprintln(w, "released")
+	})
+	mux.HandleFunc("POST /clear-renders/{app}", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.openGap(r.PathValue("app")); err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		fmt.Fprintln(w, "renders are answered as cleared")
+	})
+	mux.HandleFunc("POST /deny/{app}", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.deny(r.PathValue("app")); err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		fmt.Fprintln(w, "denied")
+	})
+	mux.HandleFunc("POST /hold/{app}", func(w http.ResponseWriter, r *http.Request) {
+		s.hold(r.PathValue("app"))
+		fmt.Fprintln(w, "the next change is held")
 	})
 	// The long poll: the change once its state is not the one the caller knows, or as it is when the time is up.
 	mux.HandleFunc("GET /v1/clearances/{id}/wait", func(w http.ResponseWriter, r *http.Request) {

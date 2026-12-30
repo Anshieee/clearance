@@ -30,8 +30,8 @@ verified, so it holds from every surface (the CLI, a portal, a Slack action) and
 
 | Variable | Applies to |
 |---|---|
-| `CLEARANCE_FRESH_AUTH_TIER2` | clearing a tier 2 change |
-| `CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS` | clearing a tier 3 change, and opening or closing break-glass. **Recommended `15m`.** When unset, a tier 3 clear falls back to the tier 2 limit (a higher tier is never less strict than a lower one) and break-glass has none |
+| `CLEARANCE_FRESH_AUTH_TIER2` | clearing a tier 2 change. **Recommended `8h`** |
+| `CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS` | clearing a tier 3 change, and opening or closing break-glass. **Recommended `15m`**, once [the test of a new sign-in](../install/settings.md#how-old-a-sign-in-may-be) has passed. When unset, a tier 3 clear falls back to the tier 2 limit (a higher tier is never less strict than a lower one) and break-glass has none |
 
   Deny, resolutions, and clearing tier 0 and 1 (by policy) have no class. The check runs after the person is identified
   and the admin check (break-glass) has passed, before any state is read for the write, so a refused write records
@@ -249,11 +249,10 @@ in `GET /v1/keys`. Take it from the source, not from the core being checked:
 
 ## Change attestations
 
-**Status: Built** (C-2), **tested against fakes**. The static backend and the whole path (outcome, statement, DSSE,
+**Status: Built** (C-2), tested against fakes and run in one lab. The static backend and the whole path (outcome, statement, DSSE,
 Rekor, the record, the bundle, offline verify) run in tests against a fake Rekor and a fake Fulcio. The keyless backend
-has **not** run against a real Fulcio or Rekor: it waits for a signing PKI (a Fulcio and a Rekor) and the core's OIDC identity
-(C-2a, [below](#what-keyless-needs-from-c-2a)). Unverified live: the Fulcio v2 request shape and Rekor v1's `dsse` entry,
-which are written from their published APIs.
+has also run against a lab's own Fulcio and Rekor (2026-11-09, for an applied Terraform plan); it needs a signing PKI and an OIDC identity for
+the core (C-2a, [below](#what-keyless-needs-from-c-2a)). It has not run against the public Sigstore services.
 
 After a deploy provider reports a change's outcome, the core signs an **in-toto Statement v1** about the change and
 keeps it with the change. Anyone with the bundle, the trust root and the change's digests can check, offline, that
