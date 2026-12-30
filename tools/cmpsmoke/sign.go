@@ -25,8 +25,8 @@ import (
 //
 // A change of a -hold app is held until POST /release/{app}, and then read back cleared (the wait Job's reads). It is never answered
 // as cleared before that, but POST /clear-renders/{app} opens the gap that a real clear has: a render (POST /v1/clearances) is
-// answered as cleared, while the wait Job still reads the change as held, until the release. POST /hold/{app} forgets the change, so
-// the app's next one is held again. An app can be in -hold and in one of the lists above.
+// answered as cleared, while the wait Job still reads the change as held, until the release. POST /deny/{app} denies the held change, for
+// both. POST /hold/{app} forgets the change, so the app's next one is held again. An app can be in -hold and in one of the lists above.
 type signing struct {
 	pinned, other                          *token.KeySigner
 	unsigned, otherKey, otherTree, holding map[string]bool
@@ -63,6 +63,10 @@ func (s *signing) answer(ctx context.Context, ch map[string]any) error {
 		was := s.held[heldID(app)]
 		if was != nil {
 			ch["created_at"] = was["created_at"]
+		}
+		if was != nil && was["state"] == "denied" {
+			ch["state"], ch["deny_reason"] = "denied", was["deny_reason"]
+			return nil
 		}
 		if was != nil && (was["state"] == "cleared" || !s.clearRenders[app].IsZero()) {
 			// As the core says it: cleared by people, at a time after the change was registered.
@@ -145,6 +149,24 @@ func (s *signing) release(ctx context.Context, app string) error {
 	return nil
 }
 
+// deny denies the app's held change.
+func (s *signing) deny(app string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.held[heldID(app)]
+	if was == nil {
+		return fmt.Errorf("no held change of app %q", app)
+	}
+	ch := map[string]any{}
+	for k, v := range was {
+		ch[k] = v
+	}
+	ch["state"], ch["deny_reason"] = "denied", "denied by the test double"
+	ch["decided_at"] = time.Now().UTC().Format(time.RFC3339Nano)
+	s.held[heldID(app)] = ch
+	return nil
+}
+
 // openGap answers the app's renders as cleared from now on, while its wait Job still reads the change as held.
 func (s *signing) openGap(app string) error {
 	s.mu.Lock()
@@ -195,6 +217,13 @@ func (s *signing) routes(mux *http.ServeMux, authorized func(*http.Request) bool
 			return
 		}
 		fmt.Fprintln(w, "renders are answered as cleared")
+	})
+	mux.HandleFunc("POST /deny/{app}", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.deny(r.PathValue("app")); err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		fmt.Fprintln(w, "denied")
 	})
 	mux.HandleFunc("POST /hold/{app}", func(w http.ResponseWriter, r *http.Request) {
 		s.hold(r.PathValue("app"))

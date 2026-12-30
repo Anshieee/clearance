@@ -255,4 +255,4 @@ Slash commands: `/clearance link`, `status`, `dm on|off` (direct messages about 
 - The **PR comment** on a hold (the design's P3 item) and the **email digest**: not in this release.
 - Owner group to channel is the routes file; no sync from the catalog.
 - **Bulk resolve** and **break-glass** are CLI/web only, by design.
-- The Events transport is covered by unit tests (signature, replay, dedupe, handlers) but, like the manifest, **has not been run against a live Slack workspace**; neither has Socket Mode. Nothing here touched a workspace.
+- The Events transport is covered by unit tests (signature, replay, dedupe, handlers) but **has not been run against a live Slack workspace**. Socket Mode has: the service connects to one test workspace, a person linked an account there and cleared a change from a message. Denying from a message is tested with fakes only.

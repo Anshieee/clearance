@@ -203,7 +203,7 @@ helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clea
 helm test clearance -n clearance --logs
 ```
 
-**OpenShift** uses the same chart. [Its guide](https://docs.clearancehq.dev/install-openshift.md) is a **draft**: nothing has been run on an OpenShift cluster.
+**OpenShift** uses the same chart. [Its guide](https://docs.clearancehq.dev/install-openshift.md) is a **draft**: its main parts have run on OpenShift Local, and nobody has followed it end to end.
 
 ## Three things that go wrong
 
@@ -1737,7 +1737,7 @@ Full page: https://docs.clearancehq.dev/install/settings/network.md
 
 Source: https://docs.clearancehq.dev/install-openshift.md (depth 3)
 
-Draft guide to installing Clearance on OpenShift. Nothing has run on a real cluster, and the install does not yet work end to end.
+Draft guide to installing Clearance on OpenShift. Its main parts have run on OpenShift Local, but nobody has followed it end to end.
 
 Full page: https://docs.clearancehq.dev/install-openshift.md
 
@@ -1857,9 +1857,19 @@ Full page: https://docs.clearancehq.dev/upgrade/restore-and-recover.md
 
 Source: https://docs.clearancehq.dev/upgrade/notes-by-release.md (depth 3)
 
-What each Clearance release from 0.78.0 changes for an upgrader, and what to do before and after upgrading.
+What each Clearance release from 0.79.0 changes for an upgrader, and what to do before and after upgrading.
 
 Full page: https://docs.clearancehq.dev/upgrade/notes-by-release.md
+
+---
+
+# Upgrade notes for 0.78.0
+
+Source: https://docs.clearancehq.dev/upgrade/notes-0-78.md (depth 3)
+
+What the Clearance release 0.78.0 changes for an upgrader, and what to do before and after upgrading.
+
+Full page: https://docs.clearancehq.dev/upgrade/notes-0-78.md
 
 ---
 
@@ -1997,7 +2007,7 @@ Full page: https://docs.clearancehq.dev/observe-k8s-runbook.md
 
 Source: https://docs.clearancehq.dev/observe-aws.md (depth 3)
 
-The AWS collector reads CloudTrail, AWS Config and Terraform state and reports observations and untraced-apply or drift exceptions. Tested with fakes only.
+The AWS collector reads CloudTrail, AWS Config and Terraform state and reports observations and untraced-apply or drift exceptions. Run against one lab account.
 
 Full page: https://docs.clearancehq.dev/observe-aws.md
 
