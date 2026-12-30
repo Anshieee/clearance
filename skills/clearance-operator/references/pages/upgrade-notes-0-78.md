@@ -43,9 +43,9 @@ observer rule. In the rules that ship with Clearance the largest rise was from 4
 Check with the new release before you upgrade:
 
 - **Policy bundle.** Releases 0.78 to 0.80 do not have this command. To go to one of them, use the check in its own upgrade notes:
-  [0.78.0](https://github.com/jfillman/clearance/blob/v0.78.0/docs/upgrade/notes-by-release.md#check-your-own-rules-cel),
-  [0.79.0](https://github.com/jfillman/clearance/blob/v0.79.0/docs/upgrade/notes-by-release.md#check-your-own-rules-cel) or
-  [0.80.0](https://github.com/jfillman/clearance/blob/v0.80.0/docs/upgrade/notes-by-release.md#check-your-own-rules-cel).
+  [0.78.0](https://github.com/jfillman/clearance/blob/v0.78.0/docs/upgrade/notes-by-release.md#0780-check-your-own-policy-bundle-kind-packs-and-observer-rules-first-check-your-own-rules-cel),
+  [0.79.0](https://github.com/jfillman/clearance/blob/v0.79.0/docs/upgrade/notes-by-release.md#0780-check-your-own-policy-bundle-kind-packs-and-observer-rules-first-check-your-own-rules-cel) or
+  [0.80.0](https://github.com/jfillman/clearance/blob/v0.80.0/docs/upgrade/notes-by-release.md#0780-check-your-own-policy-bundle-kind-packs-and-observer-rules-first-check-your-own-rules-cel).
   To go to a later one, run [`clearance policy check`](https://docs.clearancehq.dev/cli/commands.md#clearance-policy-check-beta) of the release you go to. It
   reads files only. The release image has the command (the files must be readable by every user):
 
