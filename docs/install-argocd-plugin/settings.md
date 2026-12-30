@@ -68,7 +68,7 @@ read-only cache never fails a render (it clones for itself, as without the cache
 emptyDir that goes over its `sizeLimit` evicts the pod. `doctor` warns when the volume's free space is below the byte
 bound. The cache is lost when the pod is replaced (an emptyDir outlives a container restart, not the pod); nothing
 depends on it. With more than one repo-server replica each pod has its own cache and its own bounds
-([more than one repo-server](sidecar.md#more-than-one-repo-server-ha-optional)).
+([more than one repo-server](ha.md)).
 
 **The rule for settings (F8).** No setting is required without a safe default, or a preflight refusal that names it:
 0.52.0 added `CLEARANCE_CHART_REPOS` with neither, and every chart behind a sidecar upgraded without it was refused.
