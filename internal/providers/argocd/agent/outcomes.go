@@ -102,7 +102,15 @@ func (a *Agent) HandleApplication(ctx context.Context, app Application) error {
 }
 
 func (a *Agent) handleApp(ctx context.Context, app Application, force bool) error {
-	if !a.protectedProject(app.Project) || app.Op == nil || !Terminal(app.Op.Phase) || app.Op.StartedAt == "" {
+	if !a.protectedProject(app.Project) || app.Op == nil || app.Op.StartedAt == "" {
+		return nil
+	}
+	appKey, opKey := app.Namespace+"/"+app.Name, OperationKey(app)
+	if err := a.postWaiting(ctx, app, appKey, opKey); err != nil {
+		a.log.Warn("the outcome of the operation before is not posted (retried)", "app", appKey, "err", err)
+		return err
+	}
+	if !Terminal(app.Op.Phase) {
 		return nil
 	}
 	// A project can hold environments the gate does not protect (a staging beside a gated prod). The agent may read only
@@ -115,7 +123,6 @@ func (a *Agent) handleApp(ctx context.Context, app Application, force bool) erro
 	if _, ok := protected[app.DestNS]; !ok {
 		return nil
 	}
-	appKey, opKey := app.Namespace+"/"+app.Name, OperationKey(app)
 	a.mu.Lock()
 	done := a.st.Outcomes[appKey] == opKey
 	a.mu.Unlock()
@@ -187,6 +194,60 @@ func releaseOf(objs []ObjectDetail, chartAnn string) (id string, mixed bool) {
 	return id, false
 }
 
+// writtenBy are the objs of the app that op wrote: Argo CD's result lists them as Synced. An object it refused or never reached is
+// not one, and neither is the gate's own wait Job: it runs before anything of the change is applied.
+func writtenBy(op *Operation, objs []ObjectDetail, wait WaitPin) []ObjectDetail {
+	type key struct{ group, kind, namespace, name string }
+	wrote := map[key]bool{}
+	for _, r := range op.Resources {
+		if r.Status == "Synced" {
+			wrote[key{r.Group, r.Kind, r.Namespace, r.Name}] = true
+		}
+	}
+	var out []ObjectDetail
+	for _, o := range objs {
+		group, _, ok := strings.Cut(o.APIVersion, "/")
+		if !ok {
+			group = "" // the core group: the version alone
+		}
+		if wrote[key{group, o.Kind, o.Namespace, o.Name}] && !isWaitJob(o, wait) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// stamps are what the objects of one operation say was applied. mixed: they carry different trees, grants or releases.
+type stamps struct {
+	tree, change, release string
+	mixed                 bool
+}
+
+// stampsOf reads the stamps of the live objects objs after op. When op did not succeed, the live objects can still carry the
+// change before it, which this operation did not touch. So only what it wrote counts then, and only when that names exactly one
+// change: without a change id there is no tree and no release either.
+//
+// Objects that agree on a tree and carry no change id are those of a held render: approvedChange then says which change of t it was.
+func (a *Agent) stampsOf(ctx context.Context, op *Operation, objs []ObjectDetail, t target, last bool) (stamps, error) {
+	failed := op.Phase != "Succeeded"
+	if failed {
+		objs = writtenBy(op, objs, a.cfg.Wait)
+	}
+	tree, mixedTree := stampOf(objs, AnnTree)
+	change, mixedChange := stampOf(objs, AnnGrant)
+	rel, mixedRel := releaseOf(objs, a.cfg.ReleaseAnnotation)
+	if change == "" && !mixedChange && tree != "" {
+		var err error
+		if change, err = a.approvedChange(ctx, op, objs, tree, t, last); err != nil {
+			return stamps{}, err
+		}
+	}
+	if failed && change == "" {
+		return stamps{mixed: mixedChange}, nil
+	}
+	return stamps{tree: tree, change: change, release: rel, mixed: mixedTree || mixedChange || mixedRel}, nil
+}
+
 func trimSHA(s string) string { return strings.TrimPrefix(s, "sha256:") }
 
 func firstRevision(r []string) string {
@@ -196,16 +257,27 @@ func firstRevision(r []string) string {
 	return r[0]
 }
 
-// OutcomeRecord is the deploy.outcome for a finished operation, with what the live objects' stamps say was applied.
+// OutcomeRecord is the deploy.outcome for a finished operation, with what the live objects' stamps say was applied (stampsOf).
 // It is exported for the tests.
 func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.RecordRequest, error) {
 	objs, err := a.tracked(ctx, app)
 	if err != nil {
 		return nil, err
 	}
+	return a.outcomeOf(ctx, app, a.targetOf(ctx, app), objs, false)
+}
+
+func (a *Agent) targetOf(ctx context.Context, app Application) target {
+	return target{cluster: a.cfg.Cluster, env: a.attributedEnv(ctx, app), app: a.attributedApp(app)}
+}
+
+// outcomeOf is the outcome of app's operation on to, which left objs. last is for approvedChange.
+func (a *Agent) outcomeOf(ctx context.Context, app Application, to target, objs []ObjectDetail, last bool) (*client.RecordRequest, error) {
 	op := app.Op
-	tree, mixed := stampOf(objs, AnnTree)
-	change, mixedChange := stampOf(objs, AnnGrant)
+	st, err := a.stampsOf(ctx, op, objs, to, last)
+	if err != nil {
+		return nil, err
+	}
 	rev := firstRevision(op.Revisions)
 	if rev == "" {
 		rev = firstRevision(app.Revisions)
@@ -221,43 +293,40 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	if op.Message != "" {
 		out["message"] = truncate(op.Message, 1000)
 	}
-	if tree != "" {
-		out["digests"] = map[string]any{"sha256": trimSHA(tree)}
+	whole := applied && st.tree != "" // a failed operation can have written a part of a tree, which is not the tree
+	if whole {
+		out["digests"] = map[string]any{"sha256": trimSHA(st.tree)}
 	}
-	if mixed || mixedChange {
-		out["mixed_stamps"] = true // the tracked objects carry different trees or grants: not one clearance
+	if st.mixed {
+		out["mixed_stamps"] = true // the objects carry different trees, grants or releases: not one clearance
 	}
 	change_ := map[string]any{}
-	if change != "" {
-		change_["id"] = change
+	if st.change != "" {
+		change_["id"] = st.change
 	}
-	if tree != "" {
-		change_["tree"] = "sha256:" + trimSHA(tree)
-	}
-	rel, mixedRel := releaseOf(objs, a.cfg.ReleaseAnnotation)
-	if mixedRel {
-		out["mixed_stamps"] = true
+	if st.tree != "" {
+		change_["tree"] = "sha256:" + trimSHA(st.tree)
 	}
 	var release map[string]any
-	if rel != "" {
-		release = map[string]any{"id": rel} // the record's own release {id}; the core also reads change.release.id (older agents)
+	if st.release != "" {
+		release = map[string]any{"id": st.release} // the record's own release {id}; the core also reads change.release.id (older agents)
 	}
 	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name,
 		"name": SourceName, "event_id": EventID(OperationKey(app))}
 	req := &client.RecordRequest{Kind: "deploy.outcome", Record: client.ProviderEvent{
-		App:    client.String(a.attributedApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
+		App:    client.String(to.app), // the app a change is registered under, not the Application's <app>-<env> name
 		Target: client.String(fmt.Sprintf("%s/%s@%s", app.DestNS, app.Name, rev)),
 		Result: client.String(result),
-		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": a.attributedEnv(ctx, app),
+		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": to.env,
 			"application": app.Name, "namespace": app.DestNS},
 		Outcome: out, Source: src}}
 	if len(change_) > 0 {
 		req.Record.Change = change_
 	}
 	req.Record.Release = release
-	if tree != "" {
+	if whole {
 		req.Record.Subject = map[string]any{"kind": "manifest-tree", "name": app.Name,
-			"digests": map[string]any{"sha256": trimSHA(tree)}}
+			"digests": map[string]any{"sha256": trimSHA(st.tree)}}
 	}
 	return req, nil
 }
@@ -281,10 +350,33 @@ func (a *Agent) environment(ctx context.Context, ns string) string {
 }
 
 func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey string) error {
-	req, err := a.OutcomeRecord(ctx, app)
+	a.mu.Lock()
+	w, ok := a.waiting[appKey]
+	a.mu.Unlock()
+	if !ok || OperationKey(w.app) != opKey {
+		objs, err := a.tracked(ctx, app)
+		if err != nil {
+			return err
+		}
+		w = waitingOutcome{app, a.targetOf(ctx, app), objs}
+	}
+	req, err := a.outcomeOf(ctx, w.app, w.to, w.objs, false)
+	if errors.Is(err, errFeedWait) {
+		a.mu.Lock()
+		if a.waiting == nil {
+			a.waiting = map[string]waitingOutcome{}
+		}
+		a.waiting[appKey] = w
+		a.mu.Unlock()
+	}
 	if err != nil {
 		return err
 	}
+	return a.sendOutcome(ctx, w.app, appKey, opKey, req)
+}
+
+// sendOutcome posts req, the outcome of app's operation opKey, and notes that it is posted.
+func (a *Agent) sendOutcome(ctx context.Context, app Application, appKey, opKey string, req *client.RecordRequest) error {
 	ref, err := a.core.Record(ctx, req)
 	if err != nil {
 		return fmt.Errorf("posting deploy.outcome: %w", err)
@@ -292,6 +384,7 @@ func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.st.Outcomes[appKey] = opKey
+	delete(a.waiting, appKey)
 	if ref.Duplicate {
 		// The core already holds this operation's outcome (another replica, or this one before a restart, posted it): done.
 		a.log.Debug("outcome already recorded", "app", appKey, "operation", opKey, "seq", ref.Seq)
