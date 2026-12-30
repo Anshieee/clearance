@@ -211,12 +211,12 @@ func (c *chain) spoken(scope string) bool {
 // take verifies the chain's next record and keeps what the packet may need of it.
 func (c *chain) take(r Record) error {
 	if err := c.v.Add(r); err != nil {
-		return fmt.Errorf("packet: the chain does not verify: %w", err)
+		return recordError{fmt.Errorf("packet: the chain does not verify: %w", err)}
 	}
 	seq := c.v.Checkpoint().Count - 1
 	h, err := hex.DecodeString(str(r, "hash"))
 	if err != nil || len(h) != 32 {
-		return fmt.Errorf("packet: record %d has no 32-byte hash", seq)
+		return recordError{fmt.Errorf("packet: record %d has no 32-byte hash", seq)}
 	}
 	c.hashes = append(c.hashes, h...)
 	tool, ts := str(r, "tool"), str(r, "ts")
@@ -225,7 +225,7 @@ func (c *chain) take(r Record) error {
 
 	raw, err := canon.Canonical(r)
 	if err != nil {
-		return fmt.Errorf("packet: record %d: %w", seq, err)
+		return recordError{fmt.Errorf("packet: record %d: %w", seq, err)}
 	}
 	var flags byte
 	if c.inWindow(ts) {
@@ -248,7 +248,7 @@ func (c *chain) take(r Record) error {
 		}
 		if c.spoken(sc) {
 			if err := c.health.Add(r); err != nil {
-				return fmt.Errorf("packet: %w", err)
+				return recordError{fmt.Errorf("packet: %w", err)}
 			}
 			if tool == evidence.KindHealth && ts < c.to {
 				c.healthRecord(r, seq, ts, raw)

@@ -128,8 +128,8 @@ A holding exit (3) is not a failure of the `hold` step, and `release` then refus
 
 ## Provider identity and conformance (G-TF-7)
 
-Status: **Built**; the suite passes in CI (`TestTerraformConformance`, `go test ./cmd/clearance`). **Unverified** with a
-real `terraform` and a real CI principal: the test drives the CLI against a fake workspace.
+Status: **Built**; the suite passes in CI (`TestTerraformConformance`, `go test ./cmd/clearance`). The suite drives the CLI
+against a fake workspace, not a real `terraform`. Apart from the suite, one real plan was cleared, applied and matched in a lab (2026-11-09).
 
 The conformance suite ([provider-protocol.md](provider-protocol.md)) runs `hold`, `release` and `report` in process
 against an in-memory core and a fake target: the plan is held for a person (nothing applied), released once they clear
@@ -167,6 +167,21 @@ credentials that can change staging. Two things a workflow must do that the step
 run in a job *before* the environment job (the App looks up the registered change when the deployment is requested), and
 `terraform show -json` is run by the workflow and passed as `json` so `hold` need not run inside an initialized
 directory. The repository needs `autopilot.githubWorkflows: ["repo:example-org/infra:*"]` in the cluster's config.
+
+### Without the protection rule
+
+GitHub offers custom deployment protection rules only to public repositories on GitHub Free, Pro and Team; a private repository needs
+GitHub Enterprise ([GitHub's page](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
+Without the rule, two steps still guard the apply:
+
+- **`release`, before it:** hashes the saved plan again and exits 1 unless this plan is cleared, so the apply step does not run.
+- **`report`, after it:** hashes the file in `--plan` once more and sends the result. The core records a difference as an exception and
+  revokes the token. `report` does not see which file `terraform apply` read, so give all three steps the same saved plan file.
+
+**What they do not cover:** both run inside the workflow. GitHub starts the job at once and gives it the environment's secrets and
+cloud role, whether or not the change is cleared. Whoever can change the workflow can leave the steps out. So require a review for
+changes to the workflow files, and let the [detectors](#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4) look for applies that
+went around the gate.
 
 ## Exception detection (G-TF-5, Built; a stage of observe-aws since O-4)
 
