@@ -272,6 +272,7 @@ func (a *Agent) fetchAndApply(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the grant feed is refused (grants stay as they are): %w", err)
 	}
+	a.noteClaims(v.claims)
 	if err := a.remember(ctx, v.feed); err != nil {
 		return fmt.Errorf("saving the feed's epoch and seq: %w", err)
 	}

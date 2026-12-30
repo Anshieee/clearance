@@ -1,0 +1,1 @@
+- The CLI guide explains the localhost-only plain HTTP rule and how to reach in-cluster services with `kubectl port-forward` or an HTTPS Route or Ingress.

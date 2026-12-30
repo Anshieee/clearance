@@ -57,7 +57,7 @@ repo-server (`plugin.yaml`; an Application opts in with `spec.source.plugin.name
 | The change is | The plugin | Argo CD shows |
 | --- | --- | --- |
 | `cleared` | emits every object stamped with `clearance.hangar.io/rendered` (the object's hash, bare hex), `clearance.hangar.io/tree` (the tree root) and `clearance.hangar.io/grant` (the change id) | a normal sync. For 10 minutes after a hold ended, the render still carries the wait Job (below) |
-| `holding` | emits the objects stamped `rendered` and `tree` (no `grant`) **plus a PreSync Job**, `clearance-awaiting-approval-<h>`, carrying the change id (`<h>` is the first 10 hex characters of the SHA-256 of the Application's app, environment and cluster: the hook's delete policy is `BeforeHookCreation`, so with one shared name two Applications in one namespace deleted each other's wait Job; releases up to 0.70 named it `clearance-awaiting-approval` for every Application) | the sync waits at "PreSync: clearance awaiting approval" until a person clears it; the next render, now cleared, adds the grant annotation |
+| `holding` | emits the objects stamped `rendered` and `tree` (no `grant`) **plus a PreSync Job**, `clearance-awaiting-approval-<h>`, carrying the change id (`<h>` is the first 10 hex characters of the SHA-256 of the Application's app, environment and cluster: the hook's delete policy is `BeforeHookCreation`, so with one shared name two Applications in one namespace deleted each other's wait Job; releases up to 0.70 named it `clearance-awaiting-approval` for every Application) | the sync waits at "PreSync: clearance awaiting approval" until a person clears it; the next render, now cleared, adds the grant annotation (Argo CD keeps a render for up to 24 hours by default, so this can be after the sync) |
 | `denied` (tier 3 policy, a person), `expired`, `superseded`, `exception`, `degraded`; or the core unreachable with no cleared allow-and-record entry (an outage hold); or a render that fails | exits 1 with the reason on stderr | `ComparisonError` on the Application; nothing syncs |
 
 **The wait Job after the clear.** A render of a change that was held and is now cleared still carries the wait Job for 10 minutes after
@@ -89,6 +89,8 @@ The stamp is a content hash, not a secret; admission (G-ARGO-2's policy) matches
 `ClearanceGrant`. The plugin never trusts a `grant` annotation a tenant's chart wrote: it is replaced or removed. The three gate annotations a chart wrote are also removed before hashing (and an annotations map left empty), exactly as the agent (G-ARGO-3) strips them from a last-applied configuration, so `rendered` is `render.ObjectDigest` of what the agent recomputes (`TestTheStampIsWhatTheAgentRecomputesFromLastApplied`).
 
 ### Record-only mode (OS-3, Built; live check pending)
+
+Seen on OpenShift Local on 2026-12-23: two changes were recorded and not held. The checks that this package still owes are not all done.
 
 `CLEARANCE_CMP_MODE=record-only` (default `enforce`) makes the plugin **register every render and never act on the
 answer**. It gets the tier and the decision, writes the manifests with no stamp and **no PreSync wait Job**, and never

@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 env:
-  HELM_VERSION: v3.21.3
+  HELM_VERSION: v3.22.2
   KUBECONFORM_VERSION: v0.8.0
   KIND_VERSION: v0.33.0
   KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
@@ -96,6 +96,9 @@ jobs:
             echo "== $f"
             helm template t charts/clearance-argocd-agent -n clearance-system -f "$f" | tools/kubeconform.sh
           done
+          echo "== the agent and observe-k8s on Cilium"
+          helm template t charts/clearance-argocd-agent -n clearance-system -f charts/clearance-argocd-agent/ci/grant-expiry-values.yaml --set networkPolicy.kubeAPIServer.ciliumEntity=true --set-json 'networkPolicy.apiServerCIDRs=[]' | tools/kubeconform.sh
+          helm template t charts/clearance-observe-k8s -n clearance-system -f charts/clearance-observe-k8s/ci/minimal-values.yaml --set networkPolicy.kubeAPIServer.ciliumEntity=true --set-json 'networkPolicy.apiServerCIDRs=[]' --set-json 'networkPolicy.controlPlaneCIDRs=[]' | tools/kubeconform.sh
           # OpenShift and KServe support (OS-1): the Route validated against OpenShift's own schema (in tools/schemas/crds, generated
           # from the Route CRD of github.com/openshift/api), and every chart in platform-ID mode.
           echo "== openshift overlay"

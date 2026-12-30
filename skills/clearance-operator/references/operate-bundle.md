@@ -203,7 +203,7 @@ helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clea
 helm test clearance -n clearance --logs
 ```
 
-**OpenShift** uses the same chart. [Its guide](https://docs.clearancehq.dev/install-openshift.md) is a **draft**: nothing has been run on an OpenShift cluster.
+**OpenShift** uses the same chart. [Its guide](https://docs.clearancehq.dev/install-openshift.md) is a **draft**: its main parts have run on OpenShift Local, and nobody has followed it end to end.
 
 ## Three things that go wrong
 
@@ -679,6 +679,31 @@ The CA must reach each client's namespace as a ConfigMap (a public certificate, 
 or let trust-manager publish it. With a shared cluster CA, trust-manager's `Bundle` is the cleaner way (one source, a ConfigMap in
 every namespace that asks for it); a Bundle can read its source only from the trust namespace.
 
+### An identity provider behind a private CA
+
+`CLEARANCE_CA_FILE` is not for the people's identity provider, and there is no setting of its own for that CA. What works is Go's
+`SSL_CERT_FILE` with a mounted file, in each component that calls the provider:
+
+| Component | What it asks the provider for |
+|---|---|
+| `core`, `api` | the keys (`oidc.jwksURL`) |
+| `web` | the discovery document, the token endpoint and the keys |
+| `slack` | the same three, for the link pages |
+
+```yaml
+core:   # and the same three settings under api, web and slack
+  extraVolumes:
+    - {name: idp-ca, configMap: {name: idp-ca}}   # a ConfigMap with the CA certificate under ca.crt
+  extraVolumeMounts:
+    - {name: idp-ca, mountPath: /etc/idp-ca, readOnly: true}
+  extraEnv:
+    - {name: SSL_CERT_FILE, value: /etc/idp-ca/ca.crt}
+```
+
+The file needs to hold only the private CA: Go also reads the image's certificate directories, so the public roots stay trusted as long as
+`SSL_CERT_DIR` is not set. **It is trust for the whole process.** The provider's CA can then also vouch for every other server that the
+component checks against the system roots, such as GitHub or Slack. Use a CA that you would trust that far.
+
 ## Rollout order (no gate is interrupted)
 
 1. Turn TLS on beside plain http (`tls.enabled: true`). The core restarts once (Recreate). Plain callers are untouched.
@@ -1092,7 +1117,12 @@ global:
    An image's own `repository`, when set, is used as written and wins over the global value. The Argo CD agent chart's
    `helm status` notes print the plugin sidecar image and the `CLEARANCE_WAIT_IMAGE` to give Argo CD's repo-server, with the
    registry applied; `waitJob.image` and `waitJob.previousImage`, when set, have their registry replaced too, so the admission
-   policy pins the mirror's reference. CloudNativePG's `cnpg.imageName` is a Postgres image, not one of Clearance's: set it
+   policy pins the mirror's reference.
+
+   **The plugin sidecar is not part of a chart, so `global.imageRegistry` does not reach it.** The example files for Argo CD, OpenShift
+   GitOps and the Argo CD Operator name `ghcr.io` twice: in the sidecar's `image` and in `CLEARANCE_WAIT_IMAGE`. Change both by hand, to the two
+   references that the agent chart's notes print (`helm get notes <release>`). `CLEARANCE_WAIT_IMAGE` must be the same reference as
+   `waitJob.image`; otherwise the admission policy does not know the wait Job. CloudNativePG's `cnpg.imageName` is a Postgres image, not one of Clearance's: set it
    yourself.
 
 ### OpenShift: an ImageDigestMirrorSet
@@ -1707,7 +1737,7 @@ Full page: https://docs.clearancehq.dev/install/settings/network.md
 
 Source: https://docs.clearancehq.dev/install-openshift.md (depth 3)
 
-Draft guide to installing Clearance on OpenShift. Nothing has run on a real cluster, and the install does not yet work end to end.
+Draft guide to installing Clearance on OpenShift. Its main parts have run on OpenShift Local, but nobody has followed it end to end.
 
 Full page: https://docs.clearancehq.dev/install-openshift.md
 
@@ -1827,9 +1857,19 @@ Full page: https://docs.clearancehq.dev/upgrade/restore-and-recover.md
 
 Source: https://docs.clearancehq.dev/upgrade/notes-by-release.md (depth 3)
 
-What each Clearance release from 0.78.0 changes for an upgrader, and what to do before and after upgrading.
+What each Clearance release from 0.79.0 changes for an upgrader, and what to do before and after upgrading.
 
 Full page: https://docs.clearancehq.dev/upgrade/notes-by-release.md
+
+---
+
+# Upgrade notes for 0.78.0
+
+Source: https://docs.clearancehq.dev/upgrade/notes-0-78.md (depth 3)
+
+What the Clearance release 0.78.0 changes for an upgrader, and what to do before and after upgrading.
+
+Full page: https://docs.clearancehq.dev/upgrade/notes-0-78.md
 
 ---
 
@@ -1967,7 +2007,7 @@ Full page: https://docs.clearancehq.dev/observe-k8s-runbook.md
 
 Source: https://docs.clearancehq.dev/observe-aws.md (depth 3)
 
-The AWS collector reads CloudTrail, AWS Config and Terraform state and reports observations and untraced-apply or drift exceptions. Tested with fakes only.
+The AWS collector reads CloudTrail, AWS Config and Terraform state and reports observations and untraced-apply or drift exceptions. Run against one lab account.
 
 Full page: https://docs.clearancehq.dev/observe-aws.md
 
