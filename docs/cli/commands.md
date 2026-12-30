@@ -3,7 +3,7 @@ summary: "The person CLI: install, configure and sign in, the read and write com
 brief: >-
   The person commands in the clearance binary call the read API with your own ID token; writes (clear, deny, resolve,
   break-glass) go to the core with the same token. This page covers installing the command and its clr alias,
-  configuration, signing in, the command list, upgrade check, packet, kinds lint and gate test, trust-root build, the
+  configuration, signing in, the command list, upgrade check, packet, kinds lint and gate test, policy check, trust-root build, the
   CI steps register and gate hold, release, report and run, the exit codes, examples, the writes in detail and the
   server side.
 audience: [operate]
@@ -219,6 +219,33 @@ pack and exits 0 only when every pack passes (1 when one fails, 2 on a usage err
 to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For
 `manifest-tree` it prints the bound items only: those tiers are the core's code, and
 `POST /v1/clearance-policy/explain` gives them.
+
+## `clearance policy check` (beta)
+
+**Beta**: checks your [policy bundles](../core/decisions-and-auth.md#policy-bundles) before an upgrade, on files, with no core,
+network or database. Use the command of the release you are going to: a core that refuses a bundle does not start.
+
+```
+clearance policy check [--source NAME=FILE]... [--without-sources] <bundle.json>...
+```
+
+Give all the bundles of the install together, in the order of `CLEARANCE_BUNDLES`: the core compiles them together. The command
+loads and compiles them with the core's own code and its limits. It reads no `CLEARANCE_*` variable, and no setting of the core
+changes whether a bundle is accepted.
+
+- `--source NAME=FILE` gives a local copy of a source that a bundle names in `sources`. Without it such a bundle is
+  refused.
+- `--without-sources` checks the rest, and prints `NOT CHECKED` for each source that was not given.
+
+```
+ok   example version 1 digest a50e958b... (policy-bundle.json)
+  rules         1, highest worst-case cost 3 of 100000 (rule EX001)
+```
+
+A rule whose worst-case cost is over the limit is refused, so the second line shows how near a bundle is to it. The variables and
+argument checks of a bundle have no such estimate: the core stops them while they run. A refusal prints `FAIL` and the core's own
+message. Exit codes: 0 the core would accept the bundles; 1 it would refuse them, or a source is missing; 2 wrong usage. With
+`--without-sources`, 0 means only that what was checked is accepted: in CI, give the sources.
 
 ## `clearance kinds fmt`, `clearance kinds explain --table` (beta) and `clearance gate init` (experimental)
 
