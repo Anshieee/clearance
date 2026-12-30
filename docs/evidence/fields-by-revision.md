@@ -333,7 +333,7 @@ One optional member of an entry in `approvals`, additive: `own_change_check` is 
 says whether the approver's name could be compared with the people behind the change
 ([what each value says](../gate/people.md#own-change-check)). A record written before v0.79.0 does not have it.
 
-## Where a sign-in time came from (revision 20)
+## Where a sign-in time came from (revision 19)
 
 One optional field, additive: `sign_in_source` on `deploy.clear`, `breakglass.open` and `breakglass.close`, when
 [a limit on the sign-in's age](../core/tokens.md#sign-in-time-not-sent) was checked for that write. The core writes it, so it is
