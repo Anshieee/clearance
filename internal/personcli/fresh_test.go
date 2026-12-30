@@ -207,6 +207,10 @@ func TestTheCallbackTakesOneAnswer(t *testing.T) {
 	if a := <-got; a.code != "first" {
 		t.Errorf("%+v", a)
 	}
+	// the login has read the first answer and is exchanging the code
+	if c := ask("state=s&code=third"); c != 404 || len(got) != 0 {
+		t.Errorf("after the first was read: %d, %d answers", c, len(got))
+	}
 }
 
 func TestFreshLoginFailuresLeaveTheOldToken(t *testing.T) {

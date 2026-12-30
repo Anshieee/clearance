@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -59,8 +60,9 @@ func withQuery(endpoint string, params map[string]string) (string, error) {
 type callback struct{ code, refused string }
 
 // callbackHandler takes one answer: a GET of /callback on this host with this login's state. Anything else gets a 404 and
-// changes nothing, and so does a second answer.
+// changes nothing, and so does a second answer, also after the first was read.
 func callbackHandler(host, state string, got chan<- callback) http.Handler {
+	var taken atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Cache-Control", "no-store")
@@ -77,13 +79,13 @@ func callbackHandler(host, state string, got chan<- callback) http.Handler {
 		if a.code == "" && a.refused == "" {
 			a.refused = "the answer has no code"
 		}
-		select {
-		case got <- a:
-			h.Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = io.WriteString(w, callbackPage)
-		default:
+		if !taken.CompareAndSwap(false, true) {
 			http.Error(w, "not found", http.StatusNotFound)
+			return
 		}
+		got <- a // got has room for one
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, callbackPage)
 	})
 }
 
