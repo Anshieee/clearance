@@ -1,5 +1,11 @@
 {{- include "observe-k8s.values" . -}}
 {{- if .Values.networkPolicy.enabled }}
+{{- /* A NetworkPolicy rule with an empty to, from or ports matches everything, so an empty list is refused (#794). */ -}}
+{{- /* With kubeAPIServer.ciliumEntity the API server is allowed by its entity, so its lists may be empty: then the whole rule is left out. */ -}}
+{{- if not (or .Values.networkPolicy.controlPlaneCIDRs (.Values.networkPolicy.kubeAPIServer).ciliumEntity) }}{{ fail "networkPolicy.controlPlaneCIDRs is empty, and a rule without addresses allows every address: give the addresses the API server sends audit events from (the control plane nodes: kubectl get nodes -o wide; with a managed control plane, your provider names them), or [0.0.0.0/0] and, with IPv6, ::/0 for every address. On Cilium no address matches a node or a pod: set networkPolicy.kubeAPIServer.ciliumEntity to true, and the list may be empty (docs/install/values-workloads.md)" }}{{ end }}
+{{- if not (or .Values.networkPolicy.apiServerCIDRs (.Values.networkPolicy.kubeAPIServer).ciliumEntity) }}{{ fail "networkPolicy.apiServerCIDRs is empty, and a rule without addresses allows every address: give the API server's addresses (kubectl get endpointslices -n default -l kubernetes.io/service-name=kubernetes), or [0.0.0.0/0] and, with IPv6, ::/0 for every address. On Cilium no address matches a node or a pod: set networkPolicy.kubeAPIServer.ciliumEntity to true, and the list may be empty (docs/install/values-workloads.md)" }}{{ end }}
+{{- if not (or .Values.networkPolicy.clearanceCIDRs .Values.networkPolicy.clearancePeers) }}{{ fail "networkPolicy.clearanceCIDRs and networkPolicy.clearancePeers are empty, and a rule without addresses allows every address: select the core's and the api's pods in clearancePeers, or give their addresses in clearanceCIDRs ([0.0.0.0/0], and with IPv6 ::/0, is every address; on Cilium no address matches a pod, so use clearancePeers there)" }}{{ end }}
+{{- if not .Values.networkPolicy.clearancePorts }}{{ fail "networkPolicy.clearancePorts is empty, and a rule without ports allows every port: give the ports of the core and the api (default [80, 443])" }}{{ end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -10,7 +16,9 @@ spec:
     matchLabels: {{- include "observe.selector" . | nindent 6 }}
   policyTypes: [Ingress, Egress]
   # Only the control plane (where the API server posts audit batches from, and the kubelet probes) reaches the pod.
+  {{- if or .Values.networkPolicy.controlPlaneCIDRs (and .Values.metricsListen .Values.networkPolicy.metricsFrom) }}
   ingress:
+    {{- if .Values.networkPolicy.controlPlaneCIDRs }}
     - from:
         {{- range .Values.networkPolicy.controlPlaneCIDRs }}
         - ipBlock: {cidr: {{ . }}}
@@ -18,6 +26,7 @@ spec:
       ports:
         - {port: {{ .Values.webhook.port }}, protocol: TCP}
         - {port: 8080, protocol: TCP}
+    {{- end }}
     {{- if and .Values.metricsListen .Values.networkPolicy.metricsFrom }}
     # Prometheus scrapes /metrics: the named peers, that port only (metricsListen, networkPolicy.metricsFrom).
     - from:
@@ -25,14 +34,19 @@ spec:
       ports:
         - {port: {{ include "observe.metricsPort" . }}, protocol: TCP}
     {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
   egress:
     - to: [{namespaceSelector: {}}]
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+    {{- if .Values.networkPolicy.apiServerCIDRs }}
     - to:
         {{- range .Values.networkPolicy.apiServerCIDRs }}
         - ipBlock: {cidr: {{ . }}}
         {{- end }}
       ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    {{- end }}
     - to:
         {{- range .Values.networkPolicy.clearanceCIDRs }}
         - ipBlock: {cidr: {{ . }}}
@@ -44,4 +58,24 @@ spec:
         {{- range .Values.networkPolicy.clearancePorts }}
         - {port: {{ . }}, protocol: TCP}
         {{- end }}
+{{- if (.Values.networkPolicy.kubeAPIServer).ciliumEntity }}
+---
+# Cilium: the API server is the kube-apiserver entity, which a NetworkPolicy ipBlock does not match
+# (networkPolicy.kubeAPIServer.ciliumEntity). Cilium allows what this policy or the NetworkPolicy allows.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "observe.fullname" . }}-kube-apiserver
+  labels: {{- include "observe.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: {{- include "observe.selector" . | nindent 6 }}
+  # The audit events. The kubelet's probes need no rule: Cilium lets a node reach its own pods.
+  ingress:
+    - fromEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: {{ .Values.webhook.port | quote }}, protocol: TCP}]}]
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts: [{ports: [{port: "443", protocol: TCP}, {port: "6443", protocol: TCP}]}]
+{{- end }}
 {{- end }}
