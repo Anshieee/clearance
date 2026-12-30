@@ -61,7 +61,21 @@ oidc_client_id: clearance
 ```
 
 Any other key (a `token`, a `client_secret`) is refused, so a secret pasted there fails loudly instead of being kept.
-URLs are `https`; plain `http` is accepted for `localhost` only, because a token must not cross a network in the clear.
+The CLI requires `https` for the clearance-api URL (`api_url`), core URL (`url`) and OIDC issuer. Plain `http` is
+accepted only when the host is `localhost`, `127.0.0.1` or `::1`, because a token must not cross a network in the
+clear. For an in-cluster service that serves plain HTTP, forward its service port to your machine and use the local
+URL (the chart's default service port is `8080`):
+
+```sh
+kubectl -n clearance port-forward svc/clearance-api 8081:8080
+```
+
+Then set `CLEARANCE_API_URL=http://localhost:8081` (or `api_url` in the config file). Replace `clearance` with the
+namespace where you installed the chart. CLI writes also call the core, so forward it in another terminal with
+`kubectl -n clearance port-forward svc/clearance-core 8082:8080` and set `CLEARANCE_URL=http://localhost:8082` (or
+`url` in the config file). Keep each port-forward running while using the CLI. If you expose either service outside
+the cluster, use an HTTPS Route or Ingress and configure the corresponding `https` URL instead.
+
 Redirects are never followed.
 
 ## Signing in
