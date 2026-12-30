@@ -304,6 +304,7 @@ func canonical(t *testing.T, render string) string {
 // so the comparison below holds only this change to it. Each entry names the change; the list is emptied when the
 // recorded release moves on. SC-7: the collector's --detail-namespaces flag. trusted keys: the
 // wait Job's trusted-key arguments in the admission rule. #682: Argo CD's keep annotation on the volume claims.
+// #838: the condition that lets a dry run through (TestADryRunIsLetThroughWhereArgoCDWrites holds it).
 func withoutLaterChanges(d obj) obj {
 	if d["kind"] == "PersistentVolumeClaim" {
 		d = deepCopy(d).(obj)
@@ -321,6 +322,12 @@ func withoutLaterChanges(d obj) obj {
 				o["expression"] = withoutTrustArgs(e)
 			}
 		}
+		dropDryRunCondition(d)
+		return d
+	}
+	if d["kind"] == "ValidatingWebhookConfiguration" {
+		d = deepCopy(d).(obj)
+		dropDryRunCondition(d)
 		return d
 	}
 	if d["kind"] != "Deployment" || get(d, "metadata", "name") != "clearance-observe-k8s" {

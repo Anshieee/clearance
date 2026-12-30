@@ -10,6 +10,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +21,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +31,7 @@ import (
 	"github.com/jfillman/clearance/internal/conformance"
 	"github.com/jfillman/clearance/internal/conformance/fakes"
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/token"
 )
 
 const conformanceVersion = "0.0.0-conformance"
@@ -102,16 +107,71 @@ func (k *fakeArgo) PutData(_ context.Context, ns, name string, d map[string]stri
 	return nil
 }
 
-// recordingCore is the agent's core, noting each record's claimed source.provider.
+// clearedFeed is clearance-api's signed feed with one cleared change. The harness's core signs no tokens for a deployment provider, so
+// the key is the test's own.
+type clearedFeed struct{ body, jwks []byte }
+
+func (f clearedFeed) Keys(context.Context) ([]byte, error)         { return f.jwks, nil }
+func (f clearedFeed) Feed(context.Context, string) ([]byte, error) { return f.body, nil }
+
+func newClearedFeed(id, app, env, cluster, commit string, objs []map[string]any) (agent.Feeds, error) {
+	ctx, now := context.Background(), time.Now()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := token.NewKeySigner(key)
+	if err != nil {
+		return nil, err
+	}
+	c := token.Claims{Type: token.Type, Issuer: "clearance", Subject: id, IssuedAt: now.Unix(), Expires: now.Add(15 * time.Minute).Unix(), Nonce: "n-" + id,
+		Clearance: token.Clearance{ID: id, ClearedBy: "people", DecidedAt: now.UTC().Format(time.RFC3339)},
+		Subjects:  token.Subjects{Kind: "manifest-tree", Repo: "example/gitops", Commit: commit},
+		Target:    token.Target{Cluster: cluster, Env: env, App: app}, Tier: 2}
+	for _, o := range objs {
+		md, _ := o["metadata"].(map[string]any)
+		c.Subjects.TreeRoot = strings.TrimPrefix(fmt.Sprint(annotations(o)[agent.AnnTree]), "sha256:")
+		c.Objects = append(c.Objects, token.Object{APIVersion: fmt.Sprint(o["apiVersion"]), Kind: fmt.Sprint(o["kind"]), Namespace: "conformance",
+			Name: fmt.Sprint(md["name"]), Rendered: fmt.Sprint(annotations(o)[agent.AnnRendered]), Changed: true, Op: "added"})
+	}
+	tk, err := token.Issue(ctx, signer, c)
+	if err != nil {
+		return nil, err
+	}
+	digest, err := token.PayloadDigest(tk.Envelope)
+	if err != nil {
+		return nil, err
+	}
+	signed, err := token.SignFeed(ctx, signer, token.Feed{Type: token.FeedType, Issuer: "clearance", Cluster: cluster, Epoch: "conformance", Seq: 1,
+		IssuedAt: now.Unix(), Expires: now.Add(5 * time.Minute).Unix(), RecordsSeq: 1,
+		Entries: []token.FeedEntry{{ChangeID: id, Nonce: c.Nonce, Expires: c.Expires, PayloadSHA256: digest}}})
+	if err != nil {
+		return nil, err
+	}
+	jwk, err := token.PublicJWK(signer.Public())
+	if err != nil {
+		return nil, err
+	}
+	var f clearedFeed
+	if f.jwks, err = json.Marshal(token.JWKS{Keys: []token.JWK{jwk}}); err != nil {
+		return nil, err
+	}
+	f.body, err = json.Marshal(map[string]any{"cluster": cluster, "seq": 1, "feed": signed, "tokens": []map[string]any{{"change_id": id, "dsse": tk.Envelope}}})
+	return f, err
+}
+
+// recordingCore is the agent's core, noting each record's claimed source.provider and the change it names.
 type recordingCore struct {
 	*agent.HTTPCore
 	mu        sync.Mutex
 	providers []string
+	changes   []string
 }
 
 func (c *recordingCore) Record(ctx context.Context, req *client.RecordRequest) (*client.RecordRef, error) {
 	if src, ok := req.Record.Source["provider"].(string); ok {
 		c.mu.Lock()
+		c.changes = append(c.changes, fmt.Sprint(req.Record.Change["id"]))
 		c.providers = append(c.providers, src)
 		c.mu.Unlock()
 	}
@@ -214,7 +274,10 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 			}
 			deps := Deps{Exec: exec, Core: cc, Cache: Cache{Dir: cfg.CacheDir}, Now: time.Now, Stderr: io.Discard}
 
-			// Argo CD refreshes the Application: the plugin renders, and the sync waits while the change holds.
+			// Argo CD refreshes the Application: the plugin renders, and the sync waits while the change holds. Argo CD keeps that
+			// render and applies it when the wait has ended, so what is applied then has no change id on its objects.
+			var kept []byte
+			var heldID string
 			for {
 				var stream bytes.Buffer
 				outcome, err := Generate(ctx, deps, cfg, dir, &stream)
@@ -230,9 +293,11 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 				if outcome == Held {
 					for _, o := range objs {
 						if o["kind"] == "Job" {
-							p.ChangeID(fmt.Sprint(annotations(o)["clearance.hangar.io/change"]))
+							heldID = fmt.Sprint(annotations(o)["clearance.hangar.io/change"])
+							p.ChangeID(heldID)
 						}
 					}
+					kept = bytes.Clone(stream.Bytes())
 					p.Holding()
 					select {
 					case <-ctx.Done():
@@ -243,8 +308,22 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 					continue
 				}
 
-				// Cleared: the sync applies what the plugin emitted.
-				_, aerr := ad.ApplyTarget(ctx, a, withoutHooks(stream.String()))
+				// Cleared: the sync applies what the plugin emitted, or the kept render when the change was held.
+				var feeds agent.Feeds
+				applied := stream.String()
+				if kept != nil {
+					applied = string(kept)
+					if objs, err = streamObjects(kept); err != nil {
+						p.Failed(err.Error())
+						return
+					}
+					objs = slices.DeleteFunc(objs, func(o map[string]any) bool { return annotations(o)["argocd.argoproj.io/hook"] != nil })
+					if feeds, err = newClearedFeed(heldID, ch.App, ch.Env, ch.Cluster, ch.Head, objs); err != nil {
+						p.Failed("the grant feed: " + err.Error())
+						return
+					}
+				}
+				_, aerr := ad.ApplyTarget(ctx, a, withoutHooks(applied))
 				if aerr != nil {
 					p.Failed("the target refused: " + aerr.Error())
 					return
@@ -259,12 +338,17 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 					kube.objs["conformance"] = append(kube.objs["conformance"], agent.ObjectDetail{Object: agent.Object{
 						APIVersion: fmt.Sprint(o["apiVersion"]), Kind: fmt.Sprint(o["kind"]), Namespace: "conformance",
 						Name: fmt.Sprint(md["name"]), UID: "uid-" + a.ID, Annotations: ann, Manager: "argocd-controller"}})
-					p.ChangeID(ann[agent.AnnGrant])
+					if kept == nil {
+						p.ChangeID(ann[agent.AnnGrant])
+					} else if ann[agent.AnnGrant] != "" {
+						p.Failed("a render of a held change names a change")
+						return
+					}
 				}
 				// The agent sees the finished operation and posts the outcome.
 				core := &recordingCore{HTTPCore: &agent.HTTPCore{Client: cc, Feeds: agent.HTTPFeeds{Base: a.Core.URL, Token: client.FileToken(tokenFile)}}}
 				ag, err := agent.New(agent.Config{AppLabel: testAppLabel, EnvLabel: testEnvLabel, ReleaseAnnotation: testReleaseAnn, Cluster: ch.Cluster, Environment: ch.Env, Version: conformanceVersion,
-					ArgoNamespace: "argocd", StateNS: "clearance-system", Projects: []string{"*"}}, kube, nil, core, nil,
+					ArgoNamespace: "argocd", StateNS: "clearance-system", Projects: []string{"*"}}, kube, feeds, core, nil,
 					slog.New(slog.NewTextHandler(io.Discard, nil)))
 				if err == nil {
 					err = ag.Load(ctx)
@@ -288,6 +372,10 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 					p.Failed(fmt.Sprintf("the agent named itself %v, not %s", core.claimed(), got))
 					return
 				}
+				if kept != nil && (len(core.changes) != 1 || core.changes[0] != heldID) {
+					p.Failed(fmt.Sprintf("the outcome of a held change's render names %v, not %s", core.changes, heldID))
+					return
+				}
 				p.Applied(nil)
 				return
 			}
@@ -296,7 +384,7 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 }
 
 // TestArgoConformance: the plugin holds a tree nobody cleared (the PreSync wait Job, nothing applied), stamps and syncs
-// it once a person clears it, finds a tree a pull request's check cleared by policy, and refuses a denied or expired
+// it once a person clears it (Argo CD applies the render it kept from the hold, and the outcome names the change), finds a tree a pull request's check cleared by policy, and refuses a denied or expired
 // one; the agent's outcome carries the cleared tree's digest and names argocd-agent/<version>.
 func TestArgoConformance(t *testing.T) {
 	ad, rc := argoAdapter()
