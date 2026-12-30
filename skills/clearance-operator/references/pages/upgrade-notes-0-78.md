@@ -42,8 +42,10 @@ observer rule. In the rules that ship with Clearance the largest rise was from 4
 
 Check with the new release before you upgrade:
 
-- **Policy bundle.** Releases 0.78 to 0.80 do not have this command: to go to one of them, use the check in
-  [that release's own copy of this page](https://github.com/jfillman/clearance/blob/v0.79.0/docs/upgrade/notes-by-release.md).
+- **Policy bundle.** Releases 0.78 to 0.80 do not have this command. To go to one of them, use the check in its own upgrade notes:
+  [0.78.0](https://github.com/jfillman/clearance/blob/v0.78.0/docs/upgrade/notes-by-release.md#check-your-own-rules-cel),
+  [0.79.0](https://github.com/jfillman/clearance/blob/v0.79.0/docs/upgrade/notes-by-release.md#check-your-own-rules-cel) or
+  [0.80.0](https://github.com/jfillman/clearance/blob/v0.80.0/docs/upgrade/notes-by-release.md#check-your-own-rules-cel).
   To go to a later one, run [`clearance policy check`](https://docs.clearancehq.dev/cli/commands.md#clearance-policy-check-beta) of the release you go to. It
   reads files only. The release image has the command (the files must be readable by every user):
 
@@ -52,7 +54,7 @@ Check with the new release before you upgrade:
     ghcr.io/jfillman/clearance:vX.Y.Z policy check /bundle.json
   ```
 
-  Exit code 0 means that the core would accept the bundle. A refusal names the rule and its cost:
+  Exit code 0 means that the core would accept the bundle. A refusal says why. For a rule over the limit it names the rule and its cost:
 
   ```
   FAIL decide: rule EX001: worst-case cost 120345 is over the limit 100000

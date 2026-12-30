@@ -2,6 +2,7 @@ package packet_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -123,6 +124,12 @@ func TestReasonOfAStreamWithAnUnlistedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// What the dropped key signed about other records than the ones held.
+	other := sha256.Sum256([]byte("other records"))
+	contradicts, err := note.Sign(&note.Note{Text: string(f_log.Checkpoint{Origin: senderOrigin, Size: uint64(n), Hash: other[:]}.Marshal())}, old.sign)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, c := range map[string]struct {
 		r        *meddled
 		problems int
@@ -134,6 +141,11 @@ func TestReasonOfAStreamWithAnUnlistedKey(t *testing.T) {
 		"a listed checkpoint after it":      {&meddled{SyncReader: oldThenNew(), row: rowOf(newOnly, n)}, 1, packet.ReasonKeyUnlisted},
 		"a listed checkpoint before it":     {&meddled{SyncReader: newThenOld(), row: rowOf(newOnly, n)}, 2, packet.ReasonKeyUnlisted},
 		"an attestation after a listed one": {&meddled{SyncReader: attested(), row: rowOf(newOnly, late)}, 2, packet.ReasonKeyUnlisted},
+
+		// Nobody vouches for an unlisted note, so it is not compared with the records (docs/packet.md).
+		"a checkpoint with another root": {&meddled{SyncReader: old.receiver(n, n), row: rowOf(newOnly, n), cps: changed(func(c *store.SyncCheckpoint) {
+			c.Note, c.Root = string(contradicts), hex.EncodeToString(other[:])
+		})}, 2, packet.ReasonKeyUnlisted},
 
 		// The stored count is neither what was verified nor what the unlisted note makes it.
 		"and a count too low":                         {&meddled{SyncReader: old.receiver(n, n), row: rowOf(newOnly, n-1)}, 2, packet.ReasonNotVerified},
