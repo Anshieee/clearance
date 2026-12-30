@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // sent is one request the fake core saw.
@@ -158,6 +159,16 @@ func TestAStaleSignInIsExit4WithSignInAgain(t *testing.T) {
 	code, _, errs := h.run((*Env).ChangesClear, "c-1", "--yes")
 	if code != ExitUnauthorized || !strings.Contains(errs, "sign in again (`clearance login`)") || !strings.Contains(errs, "15m0s") {
 		t.Fatalf("%d %q", code, errs)
+	}
+	// the token was new and its sign-in old: signing in again alone would give the same sign-in (#823)
+	for age, reused := range map[time.Duration]bool{2 * time.Minute: false, 2*time.Minute + time.Second: true, 8 * time.Hour: true} {
+		h.signIn(jwt(map[string]any{"iss": "https://idp.example", "aud": "clearance", "preferred_username": "erin",
+			"exp": t0.Add(time.Hour).Unix(), "iat": t0.Unix(), "auth_time": t0.Add(-age).Unix()}))
+		code, _, errs := h.run((*Env).ChangesClear, "c-1", "--yes")
+		if code != ExitUnauthorized || strings.Contains(errs, "sign out at the provider") != reused || strings.Contains(errs, "sign in again (`clearance login --fresh`)") == reused || !strings.Contains(errs, "login --fresh") ||
+			!strings.Contains(errs, "clearance login") || !strings.Contains(errs, "15m0s") {
+			t.Errorf("a sign-in %s older than its token: %d %q", age, code, errs)
+		}
 	}
 	// a plain 401 keeps its own message
 	h, _, _ = writeHarness(t, 2, "holding", map[string]func(http.ResponseWriter, *http.Request, map[string]any){
